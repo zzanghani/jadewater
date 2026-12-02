@@ -80,3 +80,36 @@ create policy "stability_feedback_update_master"
   to authenticated
   using (public.user_is_master())
   with check (public.user_is_master());
+
+-- ----------------------------------------------------------------------------
+-- 블루 반영 기록: 대표가 '앱 점검' 화면의 '블루로 넘기기' 버튼으로 staging→main 머지를 요청한 기록.
+-- 머지는 서버가 GitHub API로 수행하고(환경변수 GITHUB_TOKEN), 결과를 여기 남긴다.
+-- ----------------------------------------------------------------------------
+create table if not exists public.stability_releases (
+  id uuid primary key default gen_random_uuid(),
+  requested_by uuid references public.profiles(id) on delete set null,
+  requested_at timestamptz not null default now(),
+  from_sha text,
+  to_sha text,
+  merge_sha text,
+  commits jsonb,
+  sql_files jsonb,
+  status text not null check (status in ('done', 'failed', 'nothing')),
+  error text
+);
+
+comment on table public.stability_releases is '대표가 앱에서 누른 블루 반영(staging→main 머지) 기록';
+
+alter table public.stability_releases enable row level security;
+
+drop policy if exists "stability_releases_select_master" on public.stability_releases;
+create policy "stability_releases_select_master"
+  on public.stability_releases for select
+  to authenticated
+  using (public.user_is_master());
+
+drop policy if exists "stability_releases_insert_master" on public.stability_releases;
+create policy "stability_releases_insert_master"
+  on public.stability_releases for insert
+  to authenticated
+  with check (public.user_is_master() and requested_by = auth.uid());

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import StabilityPanel from "@/components/StabilityPanel";
+import { loadReleaseStatus } from "./actions";
 
 // 앱 점검(안정화) 결과 — 본사 마스터(대표) 전용.
 // 매일 06시 아침 점검 루틴이 올린 결과를 보고, 확인 표시와 피드백을 남긴다.
@@ -20,7 +21,7 @@ export default async function StabilityPage() {
   const isMaster = !!profile && !profile.store_id && !profile.department;
   if (!isMaster) redirect("/");
 
-  const [{ data: reports }, { data: feedback }] = await Promise.all([
+  const [{ data: reports }, { data: feedback }, { data: releases }, release] = await Promise.all([
     supabase
       .from("stability_reports")
       .select("date, verdict, summary, fixed, todo, detail, checked_at, updated_at")
@@ -31,7 +32,16 @@ export default async function StabilityPage() {
       .select("id, report_date, body, created_at, status, reply, replied_at")
       .order("created_at", { ascending: false })
       .limit(50),
+    supabase
+      .from("stability_releases")
+      .select("id, requested_at, merge_sha, commits, sql_files, status, error")
+      .order("requested_at", { ascending: false })
+      .limit(5),
+    loadReleaseStatus(),
   ]);
+  // 이 화면이 그린(staging)에서 열렸는지 블루(main)에서 열렸는지 — Vercel이 넣어 주는 브랜치 이름으로 판단.
+  const env: "green" | "blue" | "local" =
+    process.env.VERCEL_GIT_COMMIT_REF === "main" ? "blue" : process.env.VERCEL_GIT_COMMIT_REF ? "green" : "local";
 
   return (
     <div className="flex flex-col gap-4">
@@ -43,7 +53,7 @@ export default async function StabilityPage() {
           아침 점검 때 반영하고 답을 남깁니다.
         </p>
       </div>
-      <StabilityPanel reports={reports ?? []} feedback={feedback ?? []} />
+      <StabilityPanel reports={reports ?? []} feedback={feedback ?? []} releases={releases ?? []} release={release} env={env} />
     </div>
   );
 }

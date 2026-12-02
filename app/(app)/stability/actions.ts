@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { compareGreenToBlue, githubTokenConfigured, mergeGreenIntoBlue, type ReleaseDiff } from "@/lib/github";
 
 export type StabilityActionResult = { error?: string } | undefined;
 
@@ -75,4 +76,63 @@ export async function setFeedbackStatus(id: string, status: "open" | "done"): Pr
     return { error: "저장 중 오류가 발생했습니다." };
   }
   revalidatePath("/stability");
+}
+
+// ---------------------------------------------------------------------------
+// 블루 반영: 그린(staging)에 쌓인 검수 완료 변경을 블루(main)로 넘긴다.
+// 서버가 GitHub API로 staging→main 머지를 수행하면 Vercel이 1~2분 뒤 블루에 배포한다.
+// DB 변경 파일(supabase/*.sql)은 코드와 함께 넘어가지 않으므로 화면에서 따로 경고한다.
+// ---------------------------------------------------------------------------
+
+export type ReleaseStatus =
+  | { ok: true; tokenReady: boolean; diff: ReleaseDiff }
+  | { ok: false; tokenReady: boolean; error: string };
+
+export async function loadReleaseStatus(): Promise<ReleaseStatus> {
+  const tokenReady = githubTokenConfigured();
+  try {
+    const diff = await compareGreenToBlue();
+    return { ok: true, tokenReady, diff };
+  } catch (e) {
+    return { ok: false, tokenReady, error: e instanceof Error ? e.message : "GitHub 조회 실패" };
+  }
+}
+
+export async function promoteToBlue(): Promise<{ ok: true; mergeSha: string | null; count: number } | { ok: false; error: string }> {
+  const { supabase, user, error } = await masterUser();
+  if (!user) return { ok: false, error: error ?? "권한이 없습니다." };
+  if (!githubTokenConfigured()) return { ok: false, error: "GitHub 토큰(GITHUB_TOKEN)이 Vercel 환경변수에 없어 아직 쓸 수 없습니다." };
+
+  let diff: ReleaseDiff;
+  try {
+    diff = await compareGreenToBlue();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "GitHub 조회 실패" };
+  }
+  const base = {
+    requested_by: user.id,
+    from_sha: diff.blueSha,
+    to_sha: diff.greenSha,
+    commits: diff.commits,
+    sql_files: diff.sqlFiles,
+  };
+  if (diff.aheadBy === 0) {
+    await supabase.from("stability_releases").insert({ ...base, status: "nothing" });
+    revalidatePath("/stability");
+    return { ok: true, mergeSha: null, count: 0 };
+  }
+  try {
+    const first = diff.commits[0]?.message ?? "";
+    const { mergeSha } = await mergeGreenIntoBlue(
+      `release: 그린 → 블루 (앱 점검 화면에서 대표가 반영, ${diff.commits.length}건)${first ? ` — ${first.slice(0, 80)}` : ""}`
+    );
+    await supabase.from("stability_releases").insert({ ...base, merge_sha: mergeSha, status: "done" });
+    revalidatePath("/stability");
+    return { ok: true, mergeSha, count: diff.commits.length };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "머지 실패";
+    await supabase.from("stability_releases").insert({ ...base, status: "failed", error: msg.slice(0, 500) });
+    revalidatePath("/stability");
+    return { ok: false, error: msg };
+  }
 }
