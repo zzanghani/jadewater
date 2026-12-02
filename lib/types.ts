@@ -440,6 +440,9 @@ export type StoreTossMerchant = {
   is_test: boolean
   updated_by: string | null
   updated_at: string
+  /** 번호가 바뀌기 전 상점 번호 (prev_until까지의 매출은 이 번호로 읽는다) */
+  prev_merchant_id: string | null
+  prev_until: string | null
 }
 
 /** ad_weekly_reports.report 컬럼 — lib/adReport의 AdStoreReport를 JSON으로 저장한 것 */
@@ -1078,6 +1081,12 @@ export type Database = {
         Update: Partial<{ id: string; report_date: string | null; body: string; created_by: string | null; created_at: string; status: string; reply: string | null; replied_at: string | null }>
         Relationships: []
       }
+      stability_releases: {
+        Row: { id: string; requested_by: string | null; requested_at: string; from_sha: string | null; to_sha: string | null; merge_sha: string | null; commits: unknown; sql_files: unknown; status: string; error: string | null }
+        Insert: { id?: string; requested_by?: string | null; requested_at?: string; from_sha?: string | null; to_sha?: string | null; merge_sha?: string | null; commits?: unknown; sql_files?: unknown; status: string; error?: string | null }
+        Update: Partial<{ id: string; requested_by: string | null; requested_at: string; from_sha: string | null; to_sha: string | null; merge_sha: string | null; commits: unknown; sql_files: unknown; status: string; error: string | null }>
+        Relationships: []
+      }
       ad_keyword_daily_stats: {
         Row: { store_id: string; date: string; keyword_id: string; keyword: string; campaign_id: string; campaign_name: string; campaign_tp: string | null; adgroup_id: string; adgroup_name: string; imp: number; clk: number; cost: number; conv: number; avg_rank: number | null; bid_amt: number | null; use_group_bid: boolean; quality_index: number | null; user_lock: boolean; status: string | null; synced_at: string }
         Insert: { store_id: string; date: string; keyword_id: string; keyword: string; campaign_id: string; campaign_name?: string; campaign_tp?: string | null; adgroup_id: string; adgroup_name?: string; imp?: number; clk?: number; cost?: number; conv?: number; avg_rank?: number | null; bid_amt?: number | null; use_group_bid?: boolean; quality_index?: number | null; user_lock?: boolean; status?: string | null; synced_at?: string }
@@ -1164,7 +1173,7 @@ export type Database = {
       }
       store_toss_merchants: {
         Row: StoreTossMerchant
-        Insert: Omit<StoreTossMerchant, 'updated_at' | 'updated_by' | 'merchant_name' | 'is_test'> & { merchant_name?: string | null; is_test?: boolean; updated_by?: string | null; updated_at?: string }
+        Insert: Omit<StoreTossMerchant, 'updated_at' | 'updated_by' | 'merchant_name' | 'is_test' | 'prev_merchant_id' | 'prev_until'> & { merchant_name?: string | null; is_test?: boolean; updated_by?: string | null; updated_at?: string; prev_merchant_id?: string | null; prev_until?: string | null }
         Update: Partial<StoreTossMerchant>
         Relationships: []
       }
