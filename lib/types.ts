@@ -881,8 +881,30 @@ export type SeedingSettings = {
   secondary_use_months: number
   secondary_use_scope: 'sns' | 'ads'
   secondary_use_credit: boolean
+  // 일정 역산 기준
+  buffer_days: number
+  upload_lead_days: number
+  negotiation_days: number
   updated_by: string | null
   updated_at: string
+}
+
+export type SeedingTarget = {
+  id: string
+  store_id: string
+  name: string
+  countries: string[]
+  peak_start: string
+  peak_end: string | null
+  source: 'holiday' | 'manual'
+  holiday_key: string | null
+  buffer_days: number
+  upload_lead_days: number
+  negotiation_days: number
+  status: 'active' | 'done' | 'cancelled'
+  note: string | null
+  created_by: string | null
+  created_at: string
 }
 
 export type SeedingReel = { url: string; views: number | null; posted_at: string | null; caption: string | null }
@@ -919,6 +941,12 @@ export type SeedingCandidate = {
   last_in_at: string | null
   notified_at: string | null
   worker_note: string | null
+  target_id: string | null
+  visited_at: string | null
+  uploaded_at: string | null
+  upload_url: string | null
+  upload_views: number | null
+  followup_at: string | null
   found_at: string
   created_at: string
   updated_at: string
@@ -1252,6 +1280,12 @@ export type Database = {
         Row: SeedingCandidate
         Insert: Partial<SeedingCandidate> & { store_id: string; ig_handle: string }
         Update: Partial<SeedingCandidate>
+        Relationships: []
+      }
+      seeding_targets: {
+        Row: SeedingTarget
+        Insert: Partial<SeedingTarget> & { store_id: string; name: string; peak_start: string }
+        Update: Partial<SeedingTarget>
         Relationships: []
       }
       seeding_messages: {

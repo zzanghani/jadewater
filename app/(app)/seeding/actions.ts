@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { defaultTerms } from "@/lib/seeding";
-import type { SeedingCandidate, SeedingMessage, SeedingSettings } from "@/lib/types";
+import type { SeedingCandidate, SeedingMessage, SeedingSettings, SeedingTarget } from "@/lib/types";
 
 type Supa = Awaited<ReturnType<typeof createClient>>;
 
@@ -20,17 +20,33 @@ async function authStore(storeId: string): Promise<{ error: string } | { supabas
   return { supabase, userId: user.id };
 }
 
-export type SeedingData = { settings: SeedingSettings; candidates: SeedingCandidate[] };
+/** 나라별 실제 방문→업로드 소요일 통계(데이터가 쌓이면 9일 가정을 대체) */
+export type LeadStat = { country: string; n: number; avg_days: number };
+export type SeedingData = { settings: SeedingSettings; candidates: SeedingCandidate[]; targets: SeedingTarget[]; leadStats: LeadStat[] };
 
 export async function loadSeeding(storeId: string): Promise<{ ok: true; data: SeedingData } | { ok: false; error: string }> {
   const auth = await authStore(storeId);
   if ("error" in auth) return { ok: false, error: auth.error };
   const { supabase } = auth;
-  const [{ data: settings }, { data: candidates, error }] = await Promise.all([
+  const [{ data: settings }, { data: candidates, error }, { data: targets }, { data: uploaded }] = await Promise.all([
     supabase.from("seeding_settings").select("*").eq("store_id", storeId).maybeSingle(),
     supabase.from("seeding_candidates").select("*").eq("store_id", storeId).order("updated_at", { ascending: false }).limit(300),
+    supabase.from("seeding_targets").select("*").eq("store_id", storeId).neq("status", "cancelled").order("peak_start"),
+    // 소요일 통계는 전 매장 데이터를 쓴다(나라별 평균이라 매장 구분이 무의미). RLS로 본인 권한 범위만.
+    supabase.from("seeding_candidates").select("country, visited_at, uploaded_at").not("uploaded_at", "is", null).not("visited_at", "is", null).limit(2000),
   ]);
   if (error) return { ok: false, error: error.message };
+  const agg = new Map<string, { n: number; sum: number }>();
+  for (const r of uploaded ?? []) {
+    const days = (new Date(r.uploaded_at!).getTime() - new Date(r.visited_at!).getTime()) / 86_400_000;
+    if (!(days >= 0 && days < 90)) continue;
+    const key = r.country ?? "??";
+    const a = agg.get(key) ?? { n: 0, sum: 0 };
+    a.n++;
+    a.sum += days;
+    agg.set(key, a);
+  }
+  const leadStats: LeadStat[] = [...agg.entries()].map(([country, a]) => ({ country, n: a.n, avg_days: Math.round((a.sum / a.n) * 10) / 10 })).sort((a, b) => b.n - a.n);
   const s: SeedingSettings =
     settings ??
     ({
@@ -38,7 +54,7 @@ export async function loadSeeding(storeId: string): Promise<{ ok: true; data: Se
       enabled: false,
       min_followers: 5000,
       min_reel_views: 20000,
-      countries: ["KR", "JP", "US"],
+      countries: ["JP", "TW", "TH", "CN"],
       search_hashtags: [],
       search_locations: [],
       offer_meal_krw: 100000,
@@ -60,10 +76,13 @@ export async function loadSeeding(storeId: string): Promise<{ ok: true; data: Se
       secondary_use_months: 6,
       secondary_use_scope: "ads",
       secondary_use_credit: true,
+      buffer_days: 6,
+      upload_lead_days: 9,
+      negotiation_days: 10,
       updated_by: null,
       updated_at: new Date(0).toISOString(),
     } satisfies SeedingSettings);
-  return { ok: true, data: { settings: s, candidates: candidates ?? [] } };
+  return { ok: true, data: { settings: s, candidates: candidates ?? [], targets: targets ?? [], leadStats } };
 }
 
 export type SettingsInput = Omit<SeedingSettings, "store_id" | "updated_by" | "updated_at">;
@@ -100,6 +119,9 @@ export async function saveSeedingSettings(storeId: string, input: SettingsInput)
     secondary_use_months: n(input.secondary_use_months, 1, 60),
     secondary_use_scope: input.secondary_use_scope === "sns" ? ("sns" as const) : ("ads" as const),
     secondary_use_credit: !!input.secondary_use_credit,
+    buffer_days: n(input.buffer_days, 0, 60),
+    upload_lead_days: n(input.upload_lead_days, 0, 60),
+    negotiation_days: n(input.negotiation_days, 0, 60),
     updated_by: auth.userId,
     updated_at: new Date().toISOString(),
   };
@@ -145,11 +167,92 @@ export async function decideCandidate(storeId: string, id: string, decision: "ap
   return { ok: true };
 }
 
-/** 방문 완료 표시 */
+/** 방문 완료 표시 — 상태는 approved 그대로 두고(업로드 추적 계속) visited_at 만 찍는다. */
 export async function markVisited(storeId: string, id: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const auth = await authStore(storeId);
   if ("error" in auth) return { ok: false, error: auth.error };
-  const { error } = await auth.supabase.from("seeding_candidates").update({ status: "done", updated_at: new Date().toISOString() }).eq("store_id", storeId).eq("id", id).eq("status", "approved");
+  const now = new Date().toISOString();
+  const { error } = await auth.supabase.from("seeding_candidates").update({ visited_at: now, updated_at: now }).eq("store_id", storeId).eq("id", id).eq("status", "approved");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/** 업로드 확인 — 링크·조회수를 적고 완료(done). 방문 확인이 없으면 방문 예정일을 방문일로 본다. */
+export async function markUploaded(storeId: string, id: string, url: string, views?: number | null): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const { data: c } = await auth.supabase.from("seeding_candidates").select("visited_at, visit_at").eq("id", id).maybeSingle();
+  const now = new Date().toISOString();
+  const { error } = await auth.supabase
+    .from("seeding_candidates")
+    .update({
+      status: "done",
+      uploaded_at: now,
+      upload_url: url.trim() || null,
+      upload_views: views ?? null,
+      visited_at: c?.visited_at ?? c?.visit_at ?? now,
+      updated_at: now,
+    })
+    .eq("store_id", storeId)
+    .eq("id", id)
+    .in("status", ["approved", "done"]);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/** 노쇼 — 방문 안 함으로 종료 */
+export async function markNoShow(storeId: string, id: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const now = new Date().toISOString();
+  const { error } = await auth.supabase.from("seeding_candidates").update({ status: "failed", worker_note: "노쇼", updated_at: now }).eq("store_id", storeId).eq("id", id).eq("status", "approved");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export type TargetInput = { name: string; countries: string[]; peak_start: string; peak_end?: string | null; source?: "holiday" | "manual"; holiday_key?: string | null; note?: string | null };
+
+/** 피크 목표 만들기 — 그때 설정의 역산 기준을 복사해 둔다. */
+export async function createTarget(storeId: string, input: TargetInput): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.peak_start)) return { ok: false, error: "피크 날짜 형식이 올바르지 않아요." };
+  const { data: s } = await auth.supabase.from("seeding_settings").select("buffer_days, upload_lead_days, negotiation_days").eq("store_id", storeId).maybeSingle();
+  const { data, error } = await auth.supabase
+    .from("seeding_targets")
+    .insert({
+      store_id: storeId,
+      name: input.name.trim().slice(0, 60) || "피크",
+      countries: (input.countries ?? []).map((c) => c.toUpperCase()).slice(0, 10),
+      peak_start: input.peak_start,
+      peak_end: input.peak_end && /^\d{4}-\d{2}-\d{2}$/.test(input.peak_end) ? input.peak_end : null,
+      source: input.source === "holiday" ? "holiday" : "manual",
+      holiday_key: input.holiday_key ?? null,
+      buffer_days: s?.buffer_days ?? 6,
+      upload_lead_days: s?.upload_lead_days ?? 9,
+      negotiation_days: s?.negotiation_days ?? 10,
+      note: input.note?.trim() || null,
+      created_by: auth.userId,
+    })
+    .select("id")
+    .single();
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, id: data.id };
+}
+
+export async function setTargetStatus(storeId: string, id: string, status: "active" | "done" | "cancelled"): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const { error } = await auth.supabase.from("seeding_targets").update({ status }).eq("store_id", storeId).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/** 후보를 피크 목표에 연결(또는 해제) */
+export async function assignTarget(storeId: string, candidateId: string, targetId: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const { error } = await auth.supabase.from("seeding_candidates").update({ target_id: targetId, updated_at: new Date().toISOString() }).eq("store_id", storeId).eq("id", candidateId);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }

@@ -68,6 +68,9 @@ export const PLATFORM: Record<SeedingPlatform, { label: string; short: string; p
 };
 export const PLATFORM_KEYS = Object.keys(PLATFORM) as SeedingPlatform[];
 
+/** 시딩 대상 나라 — 대표님 결정(2026-12-03): 근거리 방한 관광객인 일본·대만·태국·중국만. 나머지는 추적도 어렵고 방한 전환이 낮다. */
+export const TARGET_COUNTRIES = ["JP", "TW", "TH", "CN"] as const;
+
 export const LANG_NAME: Record<string, string> = {
   ko: "한국어", ja: "일본어", en: "영어", zh: "중국어(간체)", "zh-TW": "중국어(번체)", "zh-HK": "광둥어/번체",
   th: "태국어", vi: "베트남어", id: "인도네시아어", fr: "프랑스어", de: "독일어", es: "스페인어", it: "이탈리아어", ru: "러시아어", ar: "아랍어",
@@ -105,7 +108,27 @@ export const fmtKrw = (n: number | null | undefined) => (n == null ? "-" : `${Ma
 export const fmtNum = (n: number | null | undefined) =>
   n == null ? "-" : n >= 10000 ? `${(n / 10000).toFixed(n >= 100000 ? 0 : 1)}만` : n.toLocaleString("ko-KR");
 
-export type DraftStage = "first_dm" | "negotiating" | "agreed" | "scheduled" | "no_deal" | "approved_confirm" | "declined_notice";
+export type DraftStage = "first_dm" | "negotiating" | "agreed" | "scheduled" | "no_deal" | "approved_confirm" | "declined_notice" | "upload_followup";
+
+// ── 일정 역산 ────────────────────────────────────────────────────────────────
+// 피크(연휴 시작) ← buffer일 전까지 업로드 ← upload_lead일 전까지 방문 ← negotiation일 전까지 첫 DM
+export type Plan = { peak: string; upload_by: string; visit_by: string; bidding_done_by: string; dm_start_by: string };
+const DAY = 86_400_000;
+export const ymd = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+const shift = (ymdStr: string, days: number) => ymd(new Date(new Date(`${ymdStr}T00:00:00+09:00`).getTime() + days * DAY));
+export function planFor(peakStart: string, p: { buffer_days: number; upload_lead_days: number; negotiation_days: number }): Plan {
+  const upload_by = shift(peakStart, -p.buffer_days);
+  const visit_by = shift(upload_by, -p.upload_lead_days);
+  const bidding_done_by = shift(visit_by, -2); // 방문 이틀 전엔 조건·일정이 확정돼 있어야
+  const dm_start_by = shift(bidding_done_by, -p.negotiation_days);
+  return { peak: peakStart, upload_by, visit_by, bidding_done_by, dm_start_by };
+}
+export const daysUntil = (ymdStr: string, todayYmd: string) => Math.round((new Date(`${ymdStr}T00:00:00+09:00`).getTime() - new Date(`${todayYmd}T00:00:00+09:00`).getTime()) / DAY);
+export type Urgency = "past" | "now" | "soon" | "ok";
+export function urgency(ymdStr: string, todayYmd: string): Urgency {
+  const d = daysUntil(ymdStr, todayYmd);
+  return d < 0 ? "past" : d <= 2 ? "now" : d <= 7 ? "soon" : "ok";
+}
 
 export type DraftResult = {
   reply: string;              // 상대 언어로 쓴 보낼 메시지
@@ -126,7 +149,9 @@ export type DraftInput = {
   /** 방금 들어온 상대 메시지(아직 history에 없을 수 있음) */
   incoming?: string | null;
   /** 지점장이 결정한 뒤 보내는 확정/보류 안내일 때 */
-  purpose?: "reply" | "first_dm" | "approved_confirm" | "declined_notice";
+  purpose?: "reply" | "first_dm" | "approved_confirm" | "declined_notice" | "upload_followup";
+  /** 업로드 독촉일 때: 방문 며칠 지났는지, 목표 업로드 마감 */
+  followup?: { days_since_visit: number; upload_by: string | null } | null;
   todayKst: string; // YYYY-MM-DD
 };
 
@@ -180,7 +205,9 @@ ${
       ? "지점장이 진행을 확정했다. 합의 조건과 방문 일시를 다시 정리해 확정 안내를 보내고, 당일 매장에서 이름을 말하면 된다고 안내. stage는 approved_confirm."
       : purpose === "declined_notice"
         ? "지점장이 이번엔 진행하지 않기로 했다. 정중하게 이번 일정은 어렵고 다음 기회에 연락하겠다고 안내. stage는 declined_notice."
-        : "상대 메시지에 답한다. 질문엔 답하고, 조건 조정 요구는 상한 안에서 비딩하고, 조건이 맞으면 방문 날짜·시간·인원을 구체적으로 확정해라. 날짜·시간·인원이 모두 정해지면 stage=scheduled 와 visit_at(ISO, 한국시간, 예 2026-12-10T18:30:00+09:00)을 채운다. 조건은 맞는데 날짜만 남았으면 agreed. 아직 조율 중이면 negotiating. 상대가 거절했거나 상한을 넘겨 합의가 불가능하면 no_deal."
+        : purpose === "upload_followup"
+          ? `방문한 지 ${input.followup?.days_since_visit ?? "?"}일이 지났는데 아직 게시물을 못 봤다. 방문해 줘서 고맙다는 인사 → 게시 예정일을 알려달라는 부탁 → ${input.followup?.upload_by ? `${input.followup.upload_by}까지 올라가면 좋겠다는 이유(연휴 전 노출)` : "가능하면 빨리"} → 올리면 링크를 보내달라(보너스 조회수 확인용). 재촉처럼 들리지 않게 짧고 따뜻하게. stage는 upload_followup.`
+          : "상대 메시지에 답한다. 질문엔 답하고, 조건 조정 요구는 상한 안에서 비딩하고, 조건이 맞으면 방문 날짜·시간·인원을 구체적으로 확정해라. 날짜·시간·인원이 모두 정해지면 stage=scheduled 와 visit_at(ISO, 한국시간, 예 2026-12-10T18:30:00+09:00)을 채운다. 조건은 맞는데 날짜만 남았으면 agreed. 아직 조율 중이면 negotiating. 상대가 거절했거나 상한을 넘겨 합의가 불가능하면 no_deal."
 }
 
 아래 JSON만 출력(설명·코드블록 없이):
@@ -198,7 +225,7 @@ ${
   try {
     const j = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Partial<DraftResult> & { terms?: Partial<SeedingTerms> | null };
     if (typeof j.reply !== "string" || !j.reply.trim()) return null;
-    const stages: DraftStage[] = ["first_dm", "negotiating", "agreed", "scheduled", "no_deal", "approved_confirm", "declined_notice"];
+    const stages: DraftStage[] = ["first_dm", "negotiating", "agreed", "scheduled", "no_deal", "approved_confirm", "declined_notice", "upload_followup"];
     const stage = stages.includes(j.stage as DraftStage) ? (j.stage as DraftStage) : purpose === "first_dm" ? "first_dm" : "negotiating";
     const terms = j.terms
       ? clampTerms(

@@ -1,12 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { decideCandidate, loadMessages, loadSeeding, markVisited, reviewCandidates, saveSeedingSettings, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
-import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, STATUS_LABEL, STATUS_TONE, fmtKrw, fmtNum } from "@/lib/seeding";
-import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTerms } from "@/lib/types";
+import { assignTarget, createTarget, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
+import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, STATUS_LABEL, STATUS_TONE, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
+import { upcomingHolidays } from "@/lib/seedingHolidays";
+import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTarget, SeedingTerms } from "@/lib/types";
 
 type StoreOpt = { id: string; name: string };
-type Tab = "decide" | "candidates" | "progress" | "settings";
+type Tab = "decide" | "candidates" | "progress" | "plan" | "settings";
+const todayYmd = () => ymd(new Date());
+const fmtYmd = (d: string) => {
+  const dt = new Date(`${d}T00:00:00+09:00`);
+  return `${dt.getMonth() + 1}/${dt.getDate()}(${"일월화수목금토"[dt.getDay()]})`;
+};
+const URG_CLASS: Record<Urgency, string> = { past: "bg-red-50 text-red-700", now: "bg-amber-100 text-amber-800", soon: "bg-amber-50 text-amber-700", ok: "bg-green-50 text-green-700" };
+const URG_LABEL: Record<Urgency, string> = { past: "지남", now: "임박", soon: "곧", ok: "여유" };
 
 const TONE_CLASS: Record<string, string> = {
   gray: "bg-gray-100 text-gray-600",
@@ -65,6 +73,7 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
     { key: "decide", label: "결정 대기", badge: toDecide.length },
     { key: "candidates", label: "후보", badge: found.length },
     { key: "progress", label: "진행 중", badge: inProgress.length },
+    { key: "plan", label: "일정 역산", badge: data?.targets.filter((t) => t.status === "active").length || undefined },
     { key: "settings", label: "조건 설정" },
   ];
 
@@ -105,12 +114,14 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
         <p className="text-sm text-muted">불러오는 중…</p>
       ) : tab === "settings" ? (
         <SettingsForm key={`${storeId}:${data.settings.updated_at}`} storeId={storeId} initial={data.settings} onSaved={reload} />
+      ) : tab === "plan" ? (
+        <PlanTab storeId={storeId} data={data} onChanged={reload} pending={pending} start={start} />
       ) : tab === "decide" ? (
-        <DecideList storeId={storeId} rows={toDecide} onChanged={reload} pending={pending} start={start} />
+        <DecideList storeId={storeId} rows={toDecide} targets={data.targets} onChanged={reload} pending={pending} start={start} />
       ) : tab === "candidates" ? (
         <FoundList storeId={storeId} rows={found} requireApproval={data.settings.require_dm_approval} onChanged={reload} pending={pending} start={start} />
       ) : (
-        <ProgressList storeId={storeId} rows={inProgress} finished={finished} onChanged={reload} pending={pending} start={start} />
+        <ProgressList storeId={storeId} rows={inProgress} finished={finished} targets={data.targets} settings={data.settings} onChanged={reload} pending={pending} start={start} />
       )}
     </div>
   );
@@ -194,7 +205,22 @@ function Conversation({ storeId, candidateId }: { storeId: string; candidateId: 
   );
 }
 
-function DecideList({ storeId, rows, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
+/** 후보의 방문 예정일이 목표(또는 가장 가까운 목표)의 방문 마감 안인지 */
+function TargetFit({ c, targets }: { c: SeedingCandidate; targets: SeedingTarget[] }) {
+  const t = (c.target_id && targets.find((x) => x.id === c.target_id)) || targets.filter((x) => x.status === "active").find((x) => !c.visit_at || x.peak_start >= ymd(new Date(c.visit_at)));
+  if (!t || !c.visit_at) return null;
+  const plan = planFor(t.peak_start, t);
+  const visitYmd = ymd(new Date(c.visit_at));
+  const slack = daysUntil(plan.visit_by, visitYmd); // 양수면 여유
+  const ok = slack >= 0;
+  return (
+    <div className={`mt-2 rounded-xl px-3 py-2 text-xs ${ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>
+      <b>{t.name}</b> 기준 방문 마감 {fmtYmd(plan.visit_by)} · 업로드 마감 {fmtYmd(plan.upload_by)} → {ok ? `여유 ${slack}일` : `${-slack}일 늦음 — 피크 전 노출이 어려울 수 있어요`}
+    </div>
+  );
+}
+
+function DecideList({ storeId, rows, targets, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; targets: SeedingTarget[]; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState("");
   if (rows.length === 0) return <p className="rounded-xl border border-border bg-card px-3 py-6 text-center text-sm text-muted">결정을 기다리는 제안이 없어요.<br />조건·일정이 잡힌 인플루언서가 생기면 푸시로 알려드려요.</p>;
@@ -215,6 +241,7 @@ function DecideList({ storeId, rows, onChanged, pending, start }: { storeId: str
             </div>
           </div>
           {c.ai_summary && <p className="mt-2 rounded-xl bg-purple-50 px-3 py-2 text-xs text-purple-900">{c.ai_summary}</p>}
+          <TargetFit c={c} targets={targets} />
           <button type="button" className="mt-2 text-xs text-brand underline-offset-2 hover:underline" onClick={() => setOpen(open === c.id ? null : c.id)}>
             {open === c.id ? "대화 닫기" : "대화 보기"}
           </button>
@@ -293,10 +320,21 @@ function FoundList({ storeId, rows, requireApproval, onChanged, pending, start }
   );
 }
 
-function ProgressList({ storeId, rows, finished, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; finished: SeedingCandidate[]; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
+function ProgressList({ storeId, rows, finished, targets, settings, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; finished: SeedingCandidate[]; targets: SeedingTarget[]; settings: SettingsInput; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const [showFinished, setShowFinished] = useState(false);
   const list = showFinished ? finished : rows;
+  const today = todayYmd();
+  const activeTargets = targets.filter((t) => t.status === "active");
+  const uploadState = (c: SeedingCandidate) => {
+    if (c.status !== "approved") return null;
+    const base = c.visited_at ?? c.visit_at;
+    if (!base) return null;
+    const since = daysUntil(today, ymd(new Date(base))); // 방문 후 며칠
+    if (since < 0) return null;
+    const lead: number = (c.target_id ? targets.find((t) => t.id === c.target_id)?.upload_lead_days : undefined) ?? settings.upload_lead_days;
+    return since > lead + 3 ? { tone: "bg-red-50 text-red-700", text: `방문 후 ${since}일 · 업로드 지연(평균 ${lead}일)` } : { tone: "bg-amber-50 text-amber-700", text: `방문 후 ${since}일 · 업로드 대기(평균 ${lead}일)` };
+  };
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2 text-xs">
@@ -315,13 +353,47 @@ function ProgressList({ storeId, rows, finished, onChanged, pending, start }: { 
           </div>
           {c.ai_summary && <p className="mt-2 text-xs">{c.ai_summary}</p>}
           {(c.agreed_terms || c.status === "approved") && <div className="mt-2 rounded-xl bg-muted/30 p-2"><Terms t={c.agreed_terms ?? c.proposed_terms} /></div>}
-          <div className="mt-2 flex items-center gap-3">
+          {(() => { const u = uploadState(c); return u ? <div className={`mt-2 rounded-xl px-3 py-1.5 text-xs ${u.tone}`}>{u.text}{c.followup_at ? ` · 독촉 DM ${ago(c.followup_at)}` : ""}</div> : null; })()}
+          {c.uploaded_at && (
+            <div className="mt-2 rounded-xl bg-green-50 px-3 py-1.5 text-xs text-green-800">
+              업로드 확인 {fmtDate(c.uploaded_at)}{c.visited_at ? ` · 방문 후 ${Math.max(0, Math.round((new Date(c.uploaded_at).getTime() - new Date(c.visited_at).getTime()) / 86_400_000))}일` : ""}
+              {c.upload_url && <a href={c.upload_url} target="_blank" rel="noreferrer" className="ml-2 underline">게시물</a>}
+              {c.upload_views != null && ` · ${fmtNum(c.upload_views)}회`}
+            </div>
+          )}
+          {activeTargets.length > 0 && !showFinished && (
+            <select value={c.target_id ?? ""} onChange={(e) => start(async () => { await assignTarget(storeId, c.id, e.target.value || null); await onChanged(); })} className="mt-2 h-8 w-full rounded-lg border border-border bg-background px-2 text-xs">
+              <option value="">피크 목표 연결 안 함</option>
+              {activeTargets.map((t) => <option key={t.id} value={t.id}>{t.name} · 피크 {fmtYmd(t.peak_start)}</option>)}
+            </select>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="text-xs text-brand underline-offset-2 hover:underline" onClick={() => setOpen(open === c.id ? null : c.id)}>
               {open === c.id ? "대화 닫기" : "대화 보기"}
             </button>
-            {c.status === "approved" && (
+            {c.status === "approved" && !c.visited_at && (
               <button type="button" disabled={pending} onClick={() => start(async () => { await markVisited(storeId, c.id); await onChanged(); })} className="ml-auto h-8 rounded-lg bg-green-600 px-3 text-xs font-semibold text-white disabled:opacity-50">
-                방문 완료
+                방문 확인
+              </button>
+            )}
+            {c.status === "approved" && !c.visited_at && (
+              <button type="button" disabled={pending} onClick={() => start(async () => { if (confirm("노쇼로 종료할까요?")) { await markNoShow(storeId, c.id); await onChanged(); } })} className="h-8 rounded-lg border border-border px-3 text-xs font-semibold disabled:opacity-50">
+                노쇼
+              </button>
+            )}
+            {c.status === "approved" && !c.uploaded_at && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  const url = prompt("게시물 링크를 붙여넣어 주세요") ?? "";
+                  if (!url.trim()) return;
+                  const v = prompt("지금 조회수(선택, 숫자만)") ?? "";
+                  start(async () => { await markUploaded(storeId, c.id, url, Number(v.replace(/[^\d]/g, "")) || null); await onChanged(); });
+                }}
+                className={`h-8 rounded-lg bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50 ${c.visited_at ? "ml-auto" : ""}`}
+              >
+                업로드 확인
               </button>
             )}
             {["negotiating", "agreed"].includes(c.status) && (
@@ -341,7 +413,144 @@ function ProgressList({ storeId, rows, finished, onChanged, pending, start }: { 
   );
 }
 
-const COUNTRY_CHOICES = Object.entries(COUNTRY);
+const COUNTRY_CHOICES = TARGET_COUNTRIES.map((c) => [c, COUNTRY[c]] as const);
+
+function PlanRow({ label, date, today }: { label: string; date: string; today: string }) {
+  const u = urgency(date, today);
+  const d = daysUntil(date, today);
+  return (
+    <div className="flex items-center justify-between text-xs">
+      <span className="text-muted">{label}</span>
+      <span className="flex items-center gap-1.5">
+        <b>{fmtYmd(date)}</b>
+        <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${URG_CLASS[u]}`}>{u === "past" ? `${-d}일 지남` : d === 0 ? "오늘" : `D-${d}`}</span>
+      </span>
+    </div>
+  );
+}
+
+function PlanCard({ title, sub, plan, today, children }: { title: React.ReactNode; sub?: React.ReactNode; plan: Plan; today: string; children?: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-border bg-card p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold">{title}</div>
+          {sub && <div className="text-xs text-muted">{sub}</div>}
+        </div>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${URG_CLASS[urgency(plan.dm_start_by, today)]}`}>시딩 시작 {URG_LABEL[urgency(plan.dm_start_by, today)]}</span>
+      </div>
+      <div className="mt-2 flex flex-col gap-1 rounded-xl bg-muted/30 p-2">
+        <PlanRow label="① 시딩 시작(첫 DM)" date={plan.dm_start_by} today={today} />
+        <PlanRow label="② 비딩·일정 확정" date={plan.bidding_done_by} today={today} />
+        <PlanRow label="③ 방문 마감" date={plan.visit_by} today={today} />
+        <PlanRow label="④ 업로드 마감" date={plan.upload_by} today={today} />
+        <PlanRow label="⑤ 피크(손님 몰림)" date={plan.peak} today={today} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function PlanTab({ storeId, data, onChanged, pending, start }: { storeId: string; data: SeedingData; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
+  const today = todayYmd();
+  const s = data.settings;
+  const active = data.targets.filter((t) => t.status === "active");
+  const taken = new Set(active.map((t) => t.holiday_key).filter(Boolean));
+  const holidays = upcomingHolidays(s.countries.length ? s.countries : [...TARGET_COUNTRIES], today, 180).filter((h) => !taken.has(h.key));
+  const [name, setName] = useState("");
+  const [peak, setPeak] = useState("");
+  const [cty, setCty] = useState<string[]>([]);
+  const countByTarget = (id: string) => data.candidates.filter((c) => c.target_id === id);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="rounded-2xl border border-border bg-card p-3 text-xs">
+        <div className="font-semibold">역산 기준</div>
+        <p className="mt-1 text-muted">
+          피크 <b>{s.buffer_days}일 전</b>까지 업로드 → 그 <b>{s.upload_lead_days}일 전</b>까지 방문(방문→업로드 평균) → 방문 2일 전 비딩 완료 → 그 <b>{s.negotiation_days}일 전</b> 첫 DM. 기준은 조건 설정에서 바꿉니다.
+        </p>
+        {data.leadStats.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {data.leadStats.map((l: LeadStat) => (
+              <span key={l.country} className="rounded-full bg-muted/40 px-2 py-0.5">
+                {COUNTRY[l.country]?.flag ?? ""} {COUNTRY[l.country]?.name ?? l.country} 실제 평균 <b>{l.avg_days}일</b> ({l.n}건)
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-1 text-[10px] text-muted">업로드 확인이 쌓이면 나라별 실제 &ldquo;방문→업로드&rdquo; 평균이 여기에 표시돼 9일 가정을 대신합니다.</p>
+        )}
+      </div>
+
+      {active.length > 0 && (
+        <section>
+          <h3 className="mb-2 text-sm font-semibold">잡아둔 피크 목표</h3>
+          <div className="flex flex-col gap-2">
+            {active.map((t) => {
+              const plan = planFor(t.peak_start, t);
+              const cs = countByTarget(t.id);
+              const n = (st: SeedingCandidateStatus[]) => cs.filter((c) => st.includes(c.status)).length;
+              return (
+                <PlanCard key={t.id} title={t.name} sub={`${t.countries.map((c) => COUNTRY[c]?.flag ?? c).join(" ")} 피크 ${fmtYmd(t.peak_start)}${t.peak_end ? `~${fmtYmd(t.peak_end)}` : ""}`} plan={plan} today={today}>
+                  <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px]">
+                    <div className="rounded-lg bg-muted/30 py-1"><div className="font-semibold">{n(["dm_sent", "negotiating", "agreed", "scheduled"])}</div><div className="text-muted">대화 중</div></div>
+                    <div className="rounded-lg bg-muted/30 py-1"><div className="font-semibold">{n(["approved"])}</div><div className="text-muted">방문 확정</div></div>
+                    <div className="rounded-lg bg-muted/30 py-1"><div className="font-semibold">{cs.filter((c) => c.visited_at && !c.uploaded_at).length}</div><div className="text-muted">업로드 대기</div></div>
+                    <div className="rounded-lg bg-muted/30 py-1"><div className="font-semibold">{cs.filter((c) => c.uploaded_at).length}</div><div className="text-muted">업로드 완료</div></div>
+                  </div>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button type="button" disabled={pending} onClick={() => start(async () => { await setTargetStatus(storeId, t.id, "cancelled"); await onChanged(); })} className="h-8 rounded-lg border border-border px-3 text-xs disabled:opacity-50">취소</button>
+                    <button type="button" disabled={pending} onClick={() => start(async () => { await setTargetStatus(storeId, t.id, "done"); await onChanged(); })} className="h-8 rounded-lg bg-foreground px-3 text-xs font-semibold text-white disabled:opacity-50">끝남</button>
+                  </div>
+                </PlanCard>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section>
+        <h3 className="mb-2 text-sm font-semibold">다가오는 명절·연휴 (6개월)</h3>
+        {holidays.length === 0 && <p className="text-xs text-muted">선택한 나라의 다가오는 연휴가 없어요.</p>}
+        <div className="flex flex-col gap-2">
+          {holidays.map((h) => {
+            const plan = planFor(h.start, s);
+            return (
+              <PlanCard key={h.key} title={<span>{COUNTRY[h.country]?.flag} {COUNTRY[h.country]?.name} {h.name}</span>} sub={`${fmtYmd(h.start)}~${fmtYmd(h.end)}${h.note ? ` · ${h.note}` : ""}`} plan={plan} today={today}>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => start(async () => { await createTarget(storeId, { name: `${COUNTRY[h.country]?.name ?? h.country} ${h.name}`, countries: [h.country], peak_start: h.start, peak_end: h.end, source: "holiday", holiday_key: h.key }); await onChanged(); })}
+                  className="mt-2 h-9 w-full rounded-xl bg-brand text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  이 피크를 목표로 잡기
+                </button>
+              </PlanCard>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold">직접 피크 추가</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="이름"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 연말 12/31" className={inputCls} /></Field>
+          <Field label="피크 시작일"><input type="date" value={peak} onChange={(e) => setPeak(e.target.value)} className={inputCls} /></Field>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {COUNTRY_CHOICES.map(([code, info]) => (
+            <button key={code} type="button" onClick={() => setCty((v) => (v.includes(code) ? v.filter((x) => x !== code) : [...v, code]))} className={`rounded-full border px-2.5 py-1 text-xs ${cty.includes(code) ? "border-brand bg-brand-light text-brand-dark" : "border-border text-muted"}`}>
+              {info.flag} {info.name}
+            </button>
+          ))}
+        </div>
+        {peak && <div className="mt-2 text-[11px] text-muted">미리보기: 첫 DM {fmtYmd(planFor(peak, s).dm_start_by)} → 방문 마감 {fmtYmd(planFor(peak, s).visit_by)} → 업로드 마감 {fmtYmd(planFor(peak, s).upload_by)}</div>}
+        <button type="button" disabled={pending || !peak || !name.trim()} onClick={() => start(async () => { await createTarget(storeId, { name, countries: cty, peak_start: peak, source: "manual" }); setName(""); setPeak(""); setCty([]); await onChanged(); })} className="mt-2 h-10 w-full rounded-xl bg-foreground text-xs font-semibold text-white disabled:opacity-40">
+          목표 추가
+        </button>
+      </section>
+    </div>
+  );
+}
 const inputCls = "h-10 rounded-xl border border-border bg-background px-3 text-sm";
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -449,6 +658,16 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
             <textarea value={f.brief ?? ""} onChange={(e) => setF((s) => ({ ...s, brief: e.target.value }))} rows={4} className="rounded-xl border border-border bg-background px-3 py-2 text-sm" />
           </Field>
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold">일정 역산 기준</h3>
+        <div className="grid grid-cols-3 gap-2">
+          <Field label="피크 며칠 전 업로드"><input inputMode="numeric" value={String(f.buffer_days)} onChange={num("buffer_days")} className={inputCls} /></Field>
+          <Field label="방문→업로드 (일)"><input inputMode="numeric" value={String(f.upload_lead_days)} onChange={num("upload_lead_days")} className={inputCls} /></Field>
+          <Field label="첫 DM→일정 확정 (일)"><input inputMode="numeric" value={String(f.negotiation_days)} onChange={num("negotiation_days")} className={inputCls} /></Field>
+        </div>
+        <p className="mt-1 text-[10px] text-muted">예: 12/31 피크, 6일 전 업로드(12/25), 9일 전 방문(12/16), 2일 전 비딩 완료(12/14), 10일 전 첫 DM(12/4).</p>
       </section>
 
       <section className="rounded-2xl border border-border bg-card p-3">
