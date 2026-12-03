@@ -147,7 +147,7 @@ function Head({ c }: { c: SeedingCandidate }) {
           <a href={PLATFORM[c.platform]?.profileUrl(c.ig_handle) ?? "#"} target="_blank" rel="noreferrer" className="truncate underline-offset-2 hover:underline">
             {c.platform === "xiaohongshu" ? c.display_name || c.ig_handle : `@${c.ig_handle}`}
           </a>
-          {c.display_name && <span className="truncate text-xs font-normal text-muted">{c.display_name}</span>}
+          {c.display_name && c.platform !== "xiaohongshu" && <span className="truncate text-xs font-normal text-muted">{c.display_name}</span>}
         </div>
         <div className="mt-0.5 text-xs text-muted">
           팔로워 {fmtNum(c.followers)} · {c.platform === "xiaohongshu" ? "노트 평균" : "영상 평균"} {fmtNum(c.avg_reel_views)}회{c.max_reel_views ? ` (최고 ${fmtNum(c.max_reel_views)})` : ""} · {LANG_NAME[c.language ?? ""] ?? c.language ?? "언어 ?"}
@@ -266,7 +266,7 @@ function FoundList({ storeId, rows, requireApproval, onChanged, pending, start }
               <div className="mt-1 flex flex-wrap gap-1">
                 {c.recent_reels.slice(0, 3).map((r, i) => (
                   <a key={i} href={r.url} target="_blank" rel="noreferrer" className="rounded-md bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground">
-                    릴스 {fmtNum(r.views)}회
+                    {c.platform === "xiaohongshu" ? "노트" : c.platform === "tiktok" ? "영상" : "릴스"} {fmtNum(r.views)}회
                   </a>
                 ))}
               </div>
