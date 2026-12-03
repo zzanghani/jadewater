@@ -175,10 +175,16 @@ function Conversation({ storeId, candidateId }: { storeId: string; candidateId: 
   if (rows.length === 0) return <p className="text-xs text-muted">아직 주고받은 메시지가 없어요.</p>;
   return (
     <div className="flex flex-col gap-1.5">
+      <p className="text-[10px] text-muted">상대에게는 상대 언어 원문만 갑니다. 아래 한국어는 보기 편하게 앱에서만 붙인 번역이에요.</p>
       {rows.map((m) => (
         <div key={m.id} className={`max-w-[92%] rounded-xl px-3 py-2 text-xs ${m.direction === "out" ? "self-end bg-brand-light" : "self-start bg-muted/40"}`}>
-          <div className="whitespace-pre-wrap">{m.translated_ko || m.text}</div>
-          {m.translated_ko && m.translated_ko !== m.text && <div className="mt-1 whitespace-pre-wrap text-[11px] text-muted">{m.text}</div>}
+          <div className="whitespace-pre-wrap">{m.text}</div>
+          {m.translated_ko && m.translated_ko !== m.text && (
+            <div className="mt-1 whitespace-pre-wrap border-t border-black/5 pt-1 text-[11px] text-muted">
+              <span className="mr-1 rounded bg-black/5 px-1 text-[9px]">한국어 번역</span>
+              {m.translated_ko}
+            </div>
+          )}
           <div className="mt-1 text-[10px] text-muted">
             {m.direction === "out" ? "우리" : "상대"} · {fmtDate(m.sent_at)}
           </div>
