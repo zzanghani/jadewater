@@ -839,10 +839,15 @@ export type SeedingCandidateStatus =
   | 'found' | 'rejected' | 'dm_approved' | 'dm_sent' | 'negotiating' | 'agreed'
   | 'scheduled' | 'approved' | 'declined' | 'done' | 'no_reply' | 'failed'
 
+export type SeedingPlatform = 'instagram' | 'tiktok' | 'xiaohongshu'
+
 export type SeedingTerms = {
   meal_krw: number
   collab: boolean
   secondary_use: boolean
+  // 2차 가공 세부 — 기간(개월), 범위(sns 재게시만 / ads 유료 광고 포함), 원작자 표기
+  secondary_use_months?: number | null
+  secondary_use_scope?: 'sns' | 'ads' | null
   bonus_views: number
   bonus_krw: number
   note?: string | null
@@ -867,6 +872,15 @@ export type SeedingSettings = {
   require_dm_approval: boolean
   sender_account: 'official' | 'burner'
   brief: string | null
+  // 플랫폼 확장
+  platforms: SeedingPlatform[]
+  tiktok_hashtags: string[]
+  xhs_keywords: string[]
+  tiktok_sender: 'official' | 'burner'
+  xhs_sender: 'official' | 'burner'
+  secondary_use_months: number
+  secondary_use_scope: 'sns' | 'ads'
+  secondary_use_credit: boolean
   updated_by: string | null
   updated_at: string
 }
@@ -876,7 +890,10 @@ export type SeedingReel = { url: string; views: number | null; posted_at: string
 export type SeedingCandidate = {
   id: string
   store_id: string
+  platform: SeedingPlatform
+  // 플랫폼 아이디(이름은 역사적 이유로 ig_handle — 틱톡·샤오홍슈도 여기에)
   ig_handle: string
+  linked_accounts: Partial<Record<SeedingPlatform | 'youtube', string>> | null
   ig_user_id: string | null
   display_name: string | null
   country: string | null

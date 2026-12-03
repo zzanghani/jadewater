@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { decideCandidate, loadMessages, loadSeeding, markVisited, reviewCandidates, saveSeedingSettings, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
-import { COUNTRY, LANG_NAME, STATUS_LABEL, STATUS_TONE, fmtKrw, fmtNum } from "@/lib/seeding";
+import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, STATUS_LABEL, STATUS_TONE, fmtKrw, fmtNum } from "@/lib/seeding";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTerms } from "@/lib/types";
 
 type StoreOpt = { id: string; name: string };
@@ -130,7 +130,7 @@ function Terms({ t }: { t: SeedingTerms | null }) {
   return (
     <ul className="space-y-0.5 text-xs">
       <li>식사권 <b>{fmtKrw(t.meal_krw)}</b></li>
-      <li>릴스 공동 게시자 {t.collab ? "O" : "X"} · 2차 가공 {t.secondary_use ? "O" : "X"}</li>
+      <li>공동 게시자 {t.collab ? "O" : "X"} · 2차 가공 {t.secondary_use ? `O (${t.secondary_use_months ?? "?"}개월 · ${t.secondary_use_scope ? SCOPE_LABEL[t.secondary_use_scope] : "범위 미정"})` : "X"}</li>
       <li>보너스: {fmtNum(t.bonus_views)}회 이상이면 <b>{fmtKrw(t.bonus_krw)}</b></li>
       {t.note && <li className="text-muted">{t.note}</li>}
     </ul>
@@ -142,15 +142,24 @@ function Head({ c }: { c: SeedingCandidate }) {
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 text-sm font-semibold">
+          <span className={`rounded px-1 py-0.5 text-[9px] font-bold ${PLATFORM[c.platform]?.color ?? ""}`}>{PLATFORM[c.platform]?.short ?? c.platform}</span>
           <Flag country={c.country} />
-          <a href={`https://www.instagram.com/${c.ig_handle}/`} target="_blank" rel="noreferrer" className="truncate underline-offset-2 hover:underline">
-            @{c.ig_handle}
+          <a href={PLATFORM[c.platform]?.profileUrl(c.ig_handle) ?? "#"} target="_blank" rel="noreferrer" className="truncate underline-offset-2 hover:underline">
+            {c.platform === "xiaohongshu" ? c.display_name || c.ig_handle : `@${c.ig_handle}`}
           </a>
           {c.display_name && <span className="truncate text-xs font-normal text-muted">{c.display_name}</span>}
         </div>
         <div className="mt-0.5 text-xs text-muted">
-          팔로워 {fmtNum(c.followers)} · 릴스 평균 {fmtNum(c.avg_reel_views)}회{c.max_reel_views ? ` (최고 ${fmtNum(c.max_reel_views)})` : ""} · {LANG_NAME[c.language ?? ""] ?? c.language ?? "언어 ?"}
+          팔로워 {fmtNum(c.followers)} · {c.platform === "xiaohongshu" ? "노트 평균" : "영상 평균"} {fmtNum(c.avg_reel_views)}회{c.max_reel_views ? ` (최고 ${fmtNum(c.max_reel_views)})` : ""} · {LANG_NAME[c.language ?? ""] ?? c.language ?? "언어 ?"}
         </div>
+        {c.linked_accounts && Object.keys(c.linked_accounts).length > 0 && (
+          <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-muted">
+            연동:
+            {Object.entries(c.linked_accounts).map(([k, v]) => (
+              <span key={k} className="rounded bg-muted/40 px-1">{k === "youtube" ? "YouTube" : PLATFORM[k as keyof typeof PLATFORM]?.short ?? k} {v}</span>
+            ))}
+          </div>
+        )}
       </div>
       <Badge status={c.status} />
     </div>
@@ -343,13 +352,22 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
   const [f, setF] = useState<SettingsInput>({ ...initial });
   const [hashtags, setHashtags] = useState(initial.search_hashtags.join(", "));
   const [locations, setLocations] = useState(initial.search_locations.join(", "));
+  const [ttTags, setTtTags] = useState(initial.tiktok_hashtags.join(", "));
+  const [xhsKw, setXhsKw] = useState(initial.xhs_keywords.join(", "));
+  const togglePlatform = (p: (typeof PLATFORM_KEYS)[number]) => setF((s) => ({ ...s, platforms: s.platforms.includes(p) ? s.platforms.filter((x) => x !== p) : [...s.platforms, p] }));
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const num = (k: keyof SettingsInput) => (e: React.ChangeEvent<HTMLInputElement>) => setF((s) => ({ ...s, [k]: Number(e.target.value.replace(/[^\d]/g, "")) || 0 }));
   const toggleCountry = (code: string) => setF((s) => ({ ...s, countries: s.countries.includes(code) ? s.countries.filter((c) => c !== code) : [...s.countries, code] }));
   const save = () =>
     start(async () => {
-      const r = await saveSeedingSettings(storeId, { ...f, search_hashtags: hashtags.split(/[,\s]+/).filter(Boolean), search_locations: locations.split(",").map((s) => s.trim()).filter(Boolean) });
+      const r = await saveSeedingSettings(storeId, {
+        ...f,
+        search_hashtags: hashtags.split(/[,\s]+/).filter(Boolean),
+        search_locations: locations.split(",").map((s) => s.trim()).filter(Boolean),
+        tiktok_hashtags: ttTags.split(/[,\s]+/).filter(Boolean),
+        xhs_keywords: xhsKw.split(",").map((s) => s.trim()).filter(Boolean),
+      });
       setMsg(r.ok ? "저장했어요." : r.error);
       if (r.ok) await onSaved();
     });
@@ -359,6 +377,18 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
         <span className="text-sm font-semibold">시딩 자동화 켜기</span>
         <input type="checkbox" checked={f.enabled} onChange={(e) => setF((s) => ({ ...s, enabled: e.target.checked }))} className="h-5 w-5" />
       </label>
+
+      <section className="rounded-2xl border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold">어디서 찾을까</h3>
+        <div className="flex flex-wrap gap-1.5">
+          {PLATFORM_KEYS.map((p) => (
+            <button key={p} type="button" onClick={() => togglePlatform(p)} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${f.platforms.includes(p) ? "border-brand bg-brand-light text-brand-dark" : "border-border text-muted"}`}>
+              {PLATFORM[p].label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-[10px] text-muted">샤오홍슈는 중국어로, 틱톡·인스타는 상대 국가 언어로 DM을 보내요. 인플루언서 소개글에 적힌 다른 플랫폼 계정(연동 계정)도 같이 모아 보여줍니다.</p>
+      </section>
 
       <section className="rounded-2xl border border-border bg-card p-3">
         <h3 className="mb-2 text-sm font-semibold">누구를 찾을까</h3>
@@ -375,8 +405,10 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
           ))}
         </div>
         <div className="mt-2 grid gap-2">
-          <Field label="검색 해시태그" hint="쉼표로 구분. 예: seoulfood, 성수맛집, koreatravel"><input value={hashtags} onChange={(e) => setHashtags(e.target.value)} className={inputCls} /></Field>
-          <Field label="위치 태그" hint="인스타 위치 이름. 예: Seongsu-dong, 성수동"><input value={locations} onChange={(e) => setLocations(e.target.value)} className={inputCls} /></Field>
+          {f.platforms.includes("instagram") && <Field label="인스타 검색 해시태그" hint="쉼표로 구분. 예: seoulfood, 성수맛집, koreatravel"><input value={hashtags} onChange={(e) => setHashtags(e.target.value)} className={inputCls} /></Field>}
+          {f.platforms.includes("instagram") && <Field label="인스타 위치 태그" hint="인스타 위치 이름. 예: Seongsu-dong, 성수동"><input value={locations} onChange={(e) => setLocations(e.target.value)} className={inputCls} /></Field>}
+          {f.platforms.includes("tiktok") && <Field label="틱톡 검색 해시태그" hint="예: seoulfood, koreatrip, 서울맛집"><input value={ttTags} onChange={(e) => setTtTags(e.target.value)} className={inputCls} /></Field>}
+          {f.platforms.includes("xiaohongshu") && <Field label="샤오홍슈 검색어" hint="중국어 키워드, 쉼표로 구분. 예: 首尔美食, 首尔旅行, 圣水洞"><input value={xhsKw} onChange={(e) => setXhsKw(e.target.value)} className={inputCls} /></Field>}
         </div>
       </section>
 
@@ -391,8 +423,21 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
         </div>
         <div className="mt-2 flex flex-col gap-1.5 text-xs">
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.offer_collab} onChange={(e) => setF((s) => ({ ...s, offer_collab: e.target.checked }))} /> 릴스 공동 게시자(collab) 태그 요청</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={f.offer_secondary_use} onChange={(e) => setF((s) => ({ ...s, offer_secondary_use: e.target.checked }))} /> 2차 가공(우리 채널·광고 재사용) 허용 요청</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={f.offer_secondary_use} onChange={(e) => setF((s) => ({ ...s, offer_secondary_use: e.target.checked }))} /> 2차 가공(인플루언서 콘텐츠를 우리가 재사용) 허용 요청</label>
         </div>
+        {f.offer_secondary_use && (
+          <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-muted/30 p-2">
+            <Field label="2차 가공 기간 (개월)"><input inputMode="numeric" value={String(f.secondary_use_months)} onChange={num("secondary_use_months")} className={inputCls} /></Field>
+            <Field label="범위">
+              <select value={f.secondary_use_scope} onChange={(e) => setF((s) => ({ ...s, secondary_use_scope: e.target.value as "sns" | "ads" }))} className={inputCls}>
+                <option value="ads">{SCOPE_LABEL.ads}</option>
+                <option value="sns">{SCOPE_LABEL.sns}</option>
+              </select>
+            </Field>
+            <label className="col-span-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={f.secondary_use_credit} onChange={(e) => setF((s) => ({ ...s, secondary_use_credit: e.target.checked }))} /> 재사용할 때 원작자 아이디 표기</label>
+            <p className="col-span-2 text-[10px] text-muted">상대가 광고 사용을 거부하면 AI가 &ldquo;SNS 재게시만&rdquo;으로 물러나고, 그것도 거부하면 2차 가공 없이 진행합니다.</p>
+          </div>
+        )}
         <div className="mt-2">
           <Field label="매장 소개 (AI가 DM에 참고)" hint="메뉴·분위기·위치·영업시간·라스트오더. 여기 없는 내용은 AI가 지어내지 않아요.">
             <textarea value={f.brief ?? ""} onChange={(e) => setF((s) => ({ ...s, brief: e.target.value }))} rows={4} className="rounded-xl border border-border bg-background px-3 py-2 text-sm" />
@@ -404,12 +449,28 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
         <h3 className="mb-2 text-sm font-semibold">안전장치</h3>
         <div className="grid grid-cols-2 gap-2">
           <Field label="하루 DM 상한" hint="새 계정은 10 이하 권장"><input inputMode="numeric" value={String(f.daily_dm_cap)} onChange={num("daily_dm_cap")} className={inputCls} /></Field>
-          <Field label="보내는 계정">
+          <Field label="인스타 DM 계정">
             <select value={f.sender_account} onChange={(e) => setF((s) => ({ ...s, sender_account: e.target.value as "official" | "burner" }))} className={inputCls}>
               <option value="official">매장 공식 계정</option>
               <option value="burner">가계정</option>
             </select>
           </Field>
+          {f.platforms.includes("tiktok") && (
+            <Field label="틱톡 DM 계정">
+              <select value={f.tiktok_sender} onChange={(e) => setF((s) => ({ ...s, tiktok_sender: e.target.value as "official" | "burner" }))} className={inputCls}>
+                <option value="official">매장 공식 계정</option>
+                <option value="burner">가계정</option>
+              </select>
+            </Field>
+          )}
+          {f.platforms.includes("xiaohongshu") && (
+            <Field label="샤오홍슈 쪽지 계정">
+              <select value={f.xhs_sender} onChange={(e) => setF((s) => ({ ...s, xhs_sender: e.target.value as "official" | "burner" }))} className={inputCls}>
+                <option value="official">매장 공식 계정</option>
+                <option value="burner">가계정</option>
+              </select>
+            </Field>
+          )}
         </div>
         <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={f.require_dm_approval} onChange={(e) => setF((s) => ({ ...s, require_dm_approval: e.target.checked }))} /> DM 보내기 전에 지점장이 후보를 승인</label>
         <p className="mt-1 text-[10px] text-muted">끄면 찾는 즉시 발송 대기로 넘어가요. 공식 계정으로 보낼 땐 켜 두는 걸 권장합니다.</p>
