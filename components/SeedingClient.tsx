@@ -1,0 +1,424 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { decideCandidate, loadMessages, loadSeeding, markVisited, reviewCandidates, saveSeedingSettings, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
+import { COUNTRY, LANG_NAME, STATUS_LABEL, STATUS_TONE, fmtKrw, fmtNum } from "@/lib/seeding";
+import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTerms } from "@/lib/types";
+
+type StoreOpt = { id: string; name: string };
+type Tab = "decide" | "candidates" | "progress" | "settings";
+
+const TONE_CLASS: Record<string, string> = {
+  gray: "bg-gray-100 text-gray-600",
+  blue: "bg-blue-50 text-blue-700",
+  amber: "bg-amber-50 text-amber-700",
+  green: "bg-green-50 text-green-700",
+  red: "bg-red-50 text-red-700",
+  purple: "bg-purple-50 text-purple-700",
+};
+
+const fmtDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "미정";
+const ago = (iso: string | null | undefined) => {
+  if (!iso) return "";
+  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "방금";
+  if (m < 60) return `${m}분 전`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}시간 전`;
+  return `${Math.floor(h / 24)}일 전`;
+};
+
+export default function SeedingClient({ stores, defaultStoreId }: { stores: StoreOpt[]; defaultStoreId: string | null }) {
+  const [storeId, setStoreId] = useState(defaultStoreId ?? stores[0]?.id ?? "");
+  const [data, setData] = useState<SeedingData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("decide");
+  const [pending, start] = useTransition();
+
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(async () => {
+    setTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!storeId) return;
+    let alive = true;
+    loadSeeding(storeId).then((r) => {
+      if (!alive) return;
+      if (!r.ok) return setError(r.error);
+      setError(null);
+      setData(r.data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [storeId, tick]);
+
+  const c = data?.candidates ?? [];
+  const toDecide = c.filter((x) => x.status === "scheduled");
+  const found = c.filter((x) => x.status === "found");
+  const inProgress = c.filter((x) => ["dm_approved", "dm_sent", "negotiating", "agreed", "approved"].includes(x.status));
+  const finished = c.filter((x) => ["done", "declined", "rejected", "no_reply", "failed"].includes(x.status));
+
+  const tabs: { key: Tab; label: string; badge?: number }[] = [
+    { key: "decide", label: "결정 대기", badge: toDecide.length },
+    { key: "candidates", label: "후보", badge: found.length },
+    { key: "progress", label: "진행 중", badge: inProgress.length },
+    { key: "settings", label: "조건 설정" },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      {stores.length > 1 && (
+        <select value={storeId} onChange={(e) => setStoreId(e.target.value)} className="h-10 rounded-xl border border-border bg-card px-3 text-sm">
+          {stores.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {data && !data.settings.enabled && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          이 매장의 시딩은 <b>꺼져</b> 있어요. 조건 설정에서 켜면 맥미니 작업기가 인플루언서를 찾기 시작합니다.
+        </div>
+      )}
+      {error && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
+
+      <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/30 p-1 text-xs">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`relative flex-1 whitespace-nowrap rounded-lg px-3 py-2 font-medium ${tab === t.key ? "bg-card text-foreground shadow-sm" : "text-muted"}`}
+          >
+            {t.label}
+            {t.badge ? <span className="ml-1 rounded-full bg-brand px-1.5 text-[10px] text-white">{t.badge}</span> : null}
+          </button>
+        ))}
+      </div>
+
+      {!data ? (
+        <p className="text-sm text-muted">불러오는 중…</p>
+      ) : tab === "settings" ? (
+        <SettingsForm key={`${storeId}:${data.settings.updated_at}`} storeId={storeId} initial={data.settings} onSaved={reload} />
+      ) : tab === "decide" ? (
+        <DecideList storeId={storeId} rows={toDecide} onChanged={reload} pending={pending} start={start} />
+      ) : tab === "candidates" ? (
+        <FoundList storeId={storeId} rows={found} requireApproval={data.settings.require_dm_approval} onChanged={reload} pending={pending} start={start} />
+      ) : (
+        <ProgressList storeId={storeId} rows={inProgress} finished={finished} onChanged={reload} pending={pending} start={start} />
+      )}
+    </div>
+  );
+}
+
+function Badge({ status }: { status: SeedingCandidateStatus }) {
+  return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${TONE_CLASS[STATUS_TONE[status]]}`}>{STATUS_LABEL[status]}</span>;
+}
+
+function Flag({ country }: { country: string | null }) {
+  const info = country ? COUNTRY[country.toUpperCase()] : null;
+  return <span title={info?.name ?? country ?? ""}>{info?.flag ?? "🌐"}</span>;
+}
+
+function Terms({ t }: { t: SeedingTerms | null }) {
+  if (!t) return <span className="text-muted">조건 없음</span>;
+  return (
+    <ul className="space-y-0.5 text-xs">
+      <li>식사권 <b>{fmtKrw(t.meal_krw)}</b></li>
+      <li>릴스 공동 게시자 {t.collab ? "O" : "X"} · 2차 가공 {t.secondary_use ? "O" : "X"}</li>
+      <li>보너스: {fmtNum(t.bonus_views)}회 이상이면 <b>{fmtKrw(t.bonus_krw)}</b></li>
+      {t.note && <li className="text-muted">{t.note}</li>}
+    </ul>
+  );
+}
+
+function Head({ c }: { c: SeedingCandidate }) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 text-sm font-semibold">
+          <Flag country={c.country} />
+          <a href={`https://www.instagram.com/${c.ig_handle}/`} target="_blank" rel="noreferrer" className="truncate underline-offset-2 hover:underline">
+            @{c.ig_handle}
+          </a>
+          {c.display_name && <span className="truncate text-xs font-normal text-muted">{c.display_name}</span>}
+        </div>
+        <div className="mt-0.5 text-xs text-muted">
+          팔로워 {fmtNum(c.followers)} · 릴스 평균 {fmtNum(c.avg_reel_views)}회{c.max_reel_views ? ` (최고 ${fmtNum(c.max_reel_views)})` : ""} · {LANG_NAME[c.language ?? ""] ?? c.language ?? "언어 ?"}
+        </div>
+      </div>
+      <Badge status={c.status} />
+    </div>
+  );
+}
+
+function Conversation({ storeId, candidateId }: { storeId: string; candidateId: string }) {
+  const [rows, setRows] = useState<SeedingMessage[] | null>(null);
+  useEffect(() => {
+    void loadMessages(storeId, candidateId).then((r) => setRows(r.ok ? r.rows : []));
+  }, [storeId, candidateId]);
+  if (!rows) return <p className="text-xs text-muted">대화 불러오는 중…</p>;
+  if (rows.length === 0) return <p className="text-xs text-muted">아직 주고받은 메시지가 없어요.</p>;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {rows.map((m) => (
+        <div key={m.id} className={`max-w-[92%] rounded-xl px-3 py-2 text-xs ${m.direction === "out" ? "self-end bg-brand-light" : "self-start bg-muted/40"}`}>
+          <div className="whitespace-pre-wrap">{m.translated_ko || m.text}</div>
+          {m.translated_ko && m.translated_ko !== m.text && <div className="mt-1 whitespace-pre-wrap text-[11px] text-muted">{m.text}</div>}
+          <div className="mt-1 text-[10px] text-muted">
+            {m.direction === "out" ? "우리" : "상대"} · {fmtDate(m.sent_at)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DecideList({ storeId, rows, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  if (rows.length === 0) return <p className="rounded-xl border border-border bg-card px-3 py-6 text-center text-sm text-muted">결정을 기다리는 제안이 없어요.<br />조건·일정이 잡힌 인플루언서가 생기면 푸시로 알려드려요.</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.map((c) => (
+        <div key={c.id} className="rounded-2xl border border-purple-200 bg-card p-3">
+          <Head c={c} />
+          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+            <div className="rounded-xl bg-muted/30 p-2">
+              <div className="text-[10px] text-muted">방문 예정</div>
+              <div className="font-semibold">{fmtDate(c.visit_at)}</div>
+              {c.visit_party && <div className="text-muted">{c.visit_party}명</div>}
+            </div>
+            <div className="rounded-xl bg-muted/30 p-2">
+              <div className="text-[10px] text-muted">합의 조건</div>
+              <Terms t={c.agreed_terms ?? c.proposed_terms} />
+            </div>
+          </div>
+          {c.ai_summary && <p className="mt-2 rounded-xl bg-purple-50 px-3 py-2 text-xs text-purple-900">{c.ai_summary}</p>}
+          <button type="button" className="mt-2 text-xs text-brand underline-offset-2 hover:underline" onClick={() => setOpen(open === c.id ? null : c.id)}>
+            {open === c.id ? "대화 닫기" : "대화 보기"}
+          </button>
+          {open === c.id && (
+            <div className="mt-2">
+              <Conversation storeId={storeId} candidateId={c.id} />
+            </div>
+          )}
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="메모(선택) — 예: 룸 배정, 시그니처 메뉴 안내" className="mt-3 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs" />
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => start(async () => { await decideCandidate(storeId, c.id, "decline", note); setNote(""); await onChanged(); })}
+              className="h-11 rounded-xl border border-border bg-background text-sm font-semibold text-foreground disabled:opacity-50"
+            >
+              보류
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => start(async () => { await decideCandidate(storeId, c.id, "approve", note); setNote(""); await onChanged(); })}
+              className="h-11 rounded-xl bg-brand text-sm font-semibold text-white disabled:opacity-50"
+            >
+              진행
+            </button>
+          </div>
+          <p className="mt-1.5 text-[10px] text-muted">진행을 누르면 작업기가 상대에게 확정 안내 DM을, 보류를 누르면 정중한 거절 DM을 보냅니다.</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FoundList({ storeId, rows, requireApproval, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; requireApproval: boolean; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const sorted = useMemo(() => [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), [rows]);
+  if (rows.length === 0) return <p className="rounded-xl border border-border bg-card px-3 py-6 text-center text-sm text-muted">새로 찾은 후보가 없어요.<br />{requireApproval ? "작업기가 조건에 맞는 인플루언서를 찾으면 여기에 쌓이고 푸시로 알려드려요." : "DM 승인이 꺼져 있어 찾는 즉시 발송 대기로 넘어갑니다."}</p>;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between text-xs text-muted">
+        <span>{rows.length}명 · 점수 높은 순</span>
+        <button type="button" className="text-brand" onClick={() => setSel(sel.size === rows.length ? new Set() : new Set(rows.map((r) => r.id)))}>
+          {sel.size === rows.length ? "선택 해제" : "전체 선택"}
+        </button>
+      </div>
+      {sorted.map((c) => (
+        <label key={c.id} className={`flex gap-3 rounded-2xl border bg-card p-3 ${sel.has(c.id) ? "border-brand" : "border-border"}`}>
+          <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} className="mt-1 h-4 w-4" />
+          <div className="min-w-0 flex-1">
+            <Head c={c} />
+            {c.bio && <p className="mt-1 line-clamp-2 text-xs text-muted">{c.bio}</p>}
+            {c.recent_reels && c.recent_reels.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {c.recent_reels.slice(0, 3).map((r, i) => (
+                  <a key={i} href={r.url} target="_blank" rel="noreferrer" className="rounded-md bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground">
+                    릴스 {fmtNum(r.views)}회
+                  </a>
+                ))}
+              </div>
+            )}
+            {c.score != null && <div className="mt-1 text-[10px] text-muted">점수 {Math.round(c.score)} · 발견 {ago(c.found_at)}</div>}
+          </div>
+        </label>
+      ))}
+      <div className="sticky bottom-24 grid grid-cols-2 gap-2 rounded-2xl border border-border bg-card/95 p-2 backdrop-blur">
+        <button type="button" disabled={pending || sel.size === 0} onClick={() => start(async () => { await reviewCandidates(storeId, [...sel], "reject"); setSel(new Set()); await onChanged(); })} className="h-11 rounded-xl border border-border text-sm font-semibold disabled:opacity-40">
+          제외 {sel.size ? `(${sel.size})` : ""}
+        </button>
+        <button type="button" disabled={pending || sel.size === 0} onClick={() => start(async () => { await reviewCandidates(storeId, [...sel], "approve_dm"); setSel(new Set()); await onChanged(); })} className="h-11 rounded-xl bg-brand text-sm font-semibold text-white disabled:opacity-40">
+          DM 보내기 승인 {sel.size ? `(${sel.size})` : ""}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ProgressList({ storeId, rows, finished, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; finished: SeedingCandidate[]; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [showFinished, setShowFinished] = useState(false);
+  const list = showFinished ? finished : rows;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-2 text-xs">
+        <button type="button" onClick={() => setShowFinished(false)} className={`rounded-full px-3 py-1 ${!showFinished ? "bg-foreground text-white" : "bg-muted/40 text-muted"}`}>진행 중 {rows.length}</button>
+        <button type="button" onClick={() => setShowFinished(true)} className={`rounded-full px-3 py-1 ${showFinished ? "bg-foreground text-white" : "bg-muted/40 text-muted"}`}>끝난 건 {finished.length}</button>
+      </div>
+      {list.length === 0 && <p className="rounded-xl border border-border bg-card px-3 py-6 text-center text-sm text-muted">{showFinished ? "끝난 건이 없어요." : "진행 중인 대화가 없어요."}</p>}
+      {list.map((c) => (
+        <div key={c.id} className="rounded-2xl border border-border bg-card p-3">
+          <Head c={c} />
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            {c.dm_sent_at && <span>DM {ago(c.dm_sent_at)}</span>}
+            {c.last_in_at && <span>상대 답 {ago(c.last_in_at)}</span>}
+            {c.visit_at && <span>방문 {fmtDate(c.visit_at)}</span>}
+            {c.worker_note && <span className="text-red-600">{c.worker_note}</span>}
+          </div>
+          {c.ai_summary && <p className="mt-2 text-xs">{c.ai_summary}</p>}
+          {(c.agreed_terms || c.status === "approved") && <div className="mt-2 rounded-xl bg-muted/30 p-2"><Terms t={c.agreed_terms ?? c.proposed_terms} /></div>}
+          <div className="mt-2 flex items-center gap-3">
+            <button type="button" className="text-xs text-brand underline-offset-2 hover:underline" onClick={() => setOpen(open === c.id ? null : c.id)}>
+              {open === c.id ? "대화 닫기" : "대화 보기"}
+            </button>
+            {c.status === "approved" && (
+              <button type="button" disabled={pending} onClick={() => start(async () => { await markVisited(storeId, c.id); await onChanged(); })} className="ml-auto h-8 rounded-lg bg-green-600 px-3 text-xs font-semibold text-white disabled:opacity-50">
+                방문 완료
+              </button>
+            )}
+            {["negotiating", "agreed"].includes(c.status) && (
+              <button type="button" disabled={pending} onClick={() => start(async () => { await decideCandidate(storeId, c.id, "decline"); await onChanged(); })} className="ml-auto h-8 rounded-lg border border-border px-3 text-xs font-semibold disabled:opacity-50">
+                대화 중단
+              </button>
+            )}
+          </div>
+          {open === c.id && (
+            <div className="mt-2">
+              <Conversation storeId={storeId} candidateId={c.id} />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const COUNTRY_CHOICES = Object.entries(COUNTRY);
+const inputCls = "h-10 rounded-xl border border-border bg-background px-3 text-sm";
+
+function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+  return (
+    <label className="flex flex-col gap-1 text-xs">
+      <span className="font-medium text-foreground">{label}</span>
+      {children}
+      {hint && <span className="text-[10px] text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial: SettingsInput & { updated_at: string }; onSaved: () => Promise<void> }) {
+  const [f, setF] = useState<SettingsInput>({ ...initial });
+  const [hashtags, setHashtags] = useState(initial.search_hashtags.join(", "));
+  const [locations, setLocations] = useState(initial.search_locations.join(", "));
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const num = (k: keyof SettingsInput) => (e: React.ChangeEvent<HTMLInputElement>) => setF((s) => ({ ...s, [k]: Number(e.target.value.replace(/[^\d]/g, "")) || 0 }));
+  const toggleCountry = (code: string) => setF((s) => ({ ...s, countries: s.countries.includes(code) ? s.countries.filter((c) => c !== code) : [...s.countries, code] }));
+  const save = () =>
+    start(async () => {
+      const r = await saveSeedingSettings(storeId, { ...f, search_hashtags: hashtags.split(/[,\s]+/).filter(Boolean), search_locations: locations.split(",").map((s) => s.trim()).filter(Boolean) });
+      setMsg(r.ok ? "저장했어요." : r.error);
+      if (r.ok) await onSaved();
+    });
+  return (
+    <div className="flex flex-col gap-4">
+      <label className="flex items-center justify-between rounded-2xl border border-border bg-card px-3 py-3">
+        <span className="text-sm font-semibold">시딩 자동화 켜기</span>
+        <input type="checkbox" checked={f.enabled} onChange={(e) => setF((s) => ({ ...s, enabled: e.target.checked }))} className="h-5 w-5" />
+      </label>
+
+      <section className="rounded-2xl border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold">누구를 찾을까</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="팔로워 최소"><input inputMode="numeric" value={f.min_followers.toLocaleString("ko-KR")} onChange={num("min_followers")} className={inputCls} /></Field>
+          <Field label="릴스 평균 조회수 최소"><input inputMode="numeric" value={f.min_reel_views.toLocaleString("ko-KR")} onChange={num("min_reel_views")} className={inputCls} /></Field>
+        </div>
+        <div className="mt-2 text-xs font-medium">국가 (DM 언어는 국가에 맞춰 자동)</div>
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {COUNTRY_CHOICES.map(([code, info]) => (
+            <button key={code} type="button" onClick={() => toggleCountry(code)} className={`rounded-full border px-2.5 py-1 text-xs ${f.countries.includes(code) ? "border-brand bg-brand-light text-brand-dark" : "border-border text-muted"}`}>
+              {info.flag} {info.name}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 grid gap-2">
+          <Field label="검색 해시태그" hint="쉼표로 구분. 예: seoulfood, 성수맛집, koreatravel"><input value={hashtags} onChange={(e) => setHashtags(e.target.value)} className={inputCls} /></Field>
+          <Field label="위치 태그" hint="인스타 위치 이름. 예: Seongsu-dong, 성수동"><input value={locations} onChange={(e) => setLocations(e.target.value)} className={inputCls} /></Field>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold">무엇을 제안할까</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="식사권 지원 (원)"><input inputMode="numeric" value={f.offer_meal_krw.toLocaleString("ko-KR")} onChange={num("offer_meal_krw")} className={inputCls} /></Field>
+          <Field label="식사권 비딩 상한 (원)" hint="AI가 협상해도 이 금액은 넘기지 않아요"><input inputMode="numeric" value={f.max_meal_krw.toLocaleString("ko-KR")} onChange={num("max_meal_krw")} className={inputCls} /></Field>
+          <Field label="보너스 기준 조회수"><input inputMode="numeric" value={f.bonus_views.toLocaleString("ko-KR")} onChange={num("bonus_views")} className={inputCls} /></Field>
+          <Field label="보너스 금액 (원)"><input inputMode="numeric" value={f.bonus_krw.toLocaleString("ko-KR")} onChange={num("bonus_krw")} className={inputCls} /></Field>
+          <Field label="보너스 비딩 상한 (원)"><input inputMode="numeric" value={f.max_bonus_krw.toLocaleString("ko-KR")} onChange={num("max_bonus_krw")} className={inputCls} /></Field>
+        </div>
+        <div className="mt-2 flex flex-col gap-1.5 text-xs">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={f.offer_collab} onChange={(e) => setF((s) => ({ ...s, offer_collab: e.target.checked }))} /> 릴스 공동 게시자(collab) 태그 요청</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={f.offer_secondary_use} onChange={(e) => setF((s) => ({ ...s, offer_secondary_use: e.target.checked }))} /> 2차 가공(우리 채널·광고 재사용) 허용 요청</label>
+        </div>
+        <div className="mt-2">
+          <Field label="매장 소개 (AI가 DM에 참고)" hint="메뉴·분위기·위치·영업시간·라스트오더. 여기 없는 내용은 AI가 지어내지 않아요.">
+            <textarea value={f.brief ?? ""} onChange={(e) => setF((s) => ({ ...s, brief: e.target.value }))} rows={4} className="rounded-xl border border-border bg-background px-3 py-2 text-sm" />
+          </Field>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold">안전장치</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="하루 DM 상한" hint="새 계정은 10 이하 권장"><input inputMode="numeric" value={String(f.daily_dm_cap)} onChange={num("daily_dm_cap")} className={inputCls} /></Field>
+          <Field label="보내는 계정">
+            <select value={f.sender_account} onChange={(e) => setF((s) => ({ ...s, sender_account: e.target.value as "official" | "burner" }))} className={inputCls}>
+              <option value="official">매장 공식 계정</option>
+              <option value="burner">가계정</option>
+            </select>
+          </Field>
+        </div>
+        <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={f.require_dm_approval} onChange={(e) => setF((s) => ({ ...s, require_dm_approval: e.target.checked }))} /> DM 보내기 전에 지점장이 후보를 승인</label>
+        <p className="mt-1 text-[10px] text-muted">끄면 찾는 즉시 발송 대기로 넘어가요. 공식 계정으로 보낼 땐 켜 두는 걸 권장합니다.</p>
+      </section>
+
+      {msg && <p className="text-xs text-muted">{msg}</p>}
+      <button type="button" disabled={pending} onClick={save} className="h-12 rounded-xl bg-brand text-sm font-semibold text-white disabled:opacity-50">
+        {pending ? "저장 중…" : "저장"}
+      </button>
+    </div>
+  );
+}

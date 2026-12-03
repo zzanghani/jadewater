@@ -11,7 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/types";
 
-export type ModuleKey = "finance" | "hr" | "marketing" | "recruit";
+export type ModuleKey = "finance" | "hr" | "marketing" | "recruit" | "seeding";
 
 export type ModuleInfo = {
   key: ModuleKey;
@@ -62,6 +62,14 @@ export const MODULES: ModuleInfo[] = [
     paths: ["/recruit"],
     features: ["모집글 AI 초안", "지원자 블로그 점수(A/B/C)와 선정", "선정자 안내 문자·셀프 방문 예약·리뷰 등록 추적"],
     priceMonthly: 20000,
+  },
+  {
+    key: "seeding",
+    name: "인플루언서 시딩",
+    summary: "인스타 인플루언서 자동 탐색·DM 제안·조건 협의·방문 일정, 지점장 승인",
+    paths: ["/seeding"],
+    features: ["팔로워·릴스 조회수·국가 조건으로 자동 탐색", "상대 언어로 시딩 제안 DM(식사권·공동게시·2차 가공·조회수 보너스)", "AI 대화·비딩 후 방문 일정 제안 → 지점장 진행/보류 버튼"],
+    priceMonthly: 30000,
   },
 ];
 

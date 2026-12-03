@@ -834,6 +834,90 @@ export type RecruitApplicant = {
 export type RecruitRoundStatus = 'draft' | 'confirmed' | 'registered' | 'selecting' | 'approved' | 'done'
 
 // 체험단 모집 회차 (supabase/migration_recruit_rounds.sql)
+// ── 인스타 인플루언서 시딩 ───────────────────────────────────────────────
+export type SeedingCandidateStatus =
+  | 'found' | 'rejected' | 'dm_approved' | 'dm_sent' | 'negotiating' | 'agreed'
+  | 'scheduled' | 'approved' | 'declined' | 'done' | 'no_reply' | 'failed'
+
+export type SeedingTerms = {
+  meal_krw: number
+  collab: boolean
+  secondary_use: boolean
+  bonus_views: number
+  bonus_krw: number
+  note?: string | null
+}
+
+export type SeedingSettings = {
+  store_id: string
+  enabled: boolean
+  min_followers: number
+  min_reel_views: number
+  countries: string[]
+  search_hashtags: string[]
+  search_locations: string[]
+  offer_meal_krw: number
+  max_meal_krw: number
+  offer_collab: boolean
+  offer_secondary_use: boolean
+  bonus_views: number
+  bonus_krw: number
+  max_bonus_krw: number
+  daily_dm_cap: number
+  require_dm_approval: boolean
+  sender_account: 'official' | 'burner'
+  brief: string | null
+  updated_by: string | null
+  updated_at: string
+}
+
+export type SeedingReel = { url: string; views: number | null; posted_at: string | null; caption: string | null }
+
+export type SeedingCandidate = {
+  id: string
+  store_id: string
+  ig_handle: string
+  ig_user_id: string | null
+  display_name: string | null
+  country: string | null
+  language: string | null
+  followers: number | null
+  avg_reel_views: number | null
+  max_reel_views: number | null
+  recent_reels: SeedingReel[] | null
+  bio: string | null
+  score: number | null
+  status: SeedingCandidateStatus
+  proposed_terms: SeedingTerms | null
+  agreed_terms: SeedingTerms | null
+  visit_at: string | null
+  visit_party: number | null
+  ai_summary: string | null
+  manager_decision: 'approve' | 'decline' | null
+  decided_by: string | null
+  decided_at: string | null
+  manager_note: string | null
+  dm_sent_at: string | null
+  last_message_at: string | null
+  last_in_at: string | null
+  notified_at: string | null
+  worker_note: string | null
+  found_at: string
+  created_at: string
+  updated_at: string
+}
+
+export type SeedingMessage = {
+  id: string
+  candidate_id: string
+  direction: 'out' | 'in'
+  source: 'ai' | 'manager' | 'influencer' | 'system'
+  text: string
+  lang: string | null
+  translated_ko: string | null
+  sent_at: string
+}
+
 export type RecruitRound = {
   id: string
   store_id: string
@@ -1139,6 +1223,24 @@ export type Database = {
         Row: { store_id: string; date: string; user_id: string; read_at: string }
         Insert: { store_id: string; date: string; user_id: string; read_at?: string }
         Update: Partial<{ store_id: string; date: string; user_id: string; read_at: string }>
+        Relationships: []
+      }
+      seeding_settings: {
+        Row: SeedingSettings
+        Insert: Partial<SeedingSettings> & { store_id: string }
+        Update: Partial<SeedingSettings>
+        Relationships: []
+      }
+      seeding_candidates: {
+        Row: SeedingCandidate
+        Insert: Partial<SeedingCandidate> & { store_id: string; ig_handle: string }
+        Update: Partial<SeedingCandidate>
+        Relationships: []
+      }
+      seeding_messages: {
+        Row: SeedingMessage
+        Insert: Partial<SeedingMessage> & { candidate_id: string; direction: 'out' | 'in'; text: string }
+        Update: Partial<SeedingMessage>
         Relationships: []
       }
       recruit_rounds: {

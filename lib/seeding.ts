@@ -1,0 +1,214 @@
+// 인스타 인플루언서 시딩 — 공용 상수·AI 대화.
+// 흐름: found → (지점장 DM 승인) dm_approved → dm_sent → negotiating → agreed → scheduled
+//       → (지점장 결정) approved | declined → done.   그 외 rejected / no_reply / failed.
+import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingSettings, SeedingTerms } from "@/lib/types";
+
+const CLAUDE_MODEL = "claude-sonnet-5";
+
+export const STATUS_LABEL: Record<SeedingCandidateStatus, string> = {
+  found: "발견",
+  rejected: "제외",
+  dm_approved: "DM 발송 대기",
+  dm_sent: "DM 보냄",
+  negotiating: "대화 중",
+  agreed: "조건 합의",
+  scheduled: "일정 제안 · 결정 대기",
+  approved: "진행 확정",
+  declined: "보류",
+  done: "방문 완료",
+  no_reply: "답 없음",
+  failed: "실패",
+};
+
+export const STATUS_TONE: Record<SeedingCandidateStatus, "gray" | "blue" | "amber" | "green" | "red" | "purple"> = {
+  found: "blue",
+  rejected: "gray",
+  dm_approved: "amber",
+  dm_sent: "amber",
+  negotiating: "amber",
+  agreed: "purple",
+  scheduled: "purple",
+  approved: "green",
+  declined: "gray",
+  done: "green",
+  no_reply: "gray",
+  failed: "red",
+};
+
+/** ISO 국가 코드 → DM 언어·표시 이름 */
+export const COUNTRY: Record<string, { name: string; lang: string; flag: string }> = {
+  KR: { name: "한국", lang: "ko", flag: "🇰🇷" },
+  JP: { name: "일본", lang: "ja", flag: "🇯🇵" },
+  US: { name: "미국", lang: "en", flag: "🇺🇸" },
+  GB: { name: "영국", lang: "en", flag: "🇬🇧" },
+  AU: { name: "호주", lang: "en", flag: "🇦🇺" },
+  CA: { name: "캐나다", lang: "en", flag: "🇨🇦" },
+  SG: { name: "싱가포르", lang: "en", flag: "🇸🇬" },
+  PH: { name: "필리핀", lang: "en", flag: "🇵🇭" },
+  CN: { name: "중국", lang: "zh", flag: "🇨🇳" },
+  TW: { name: "대만", lang: "zh-TW", flag: "🇹🇼" },
+  HK: { name: "홍콩", lang: "zh-HK", flag: "🇭🇰" },
+  TH: { name: "태국", lang: "th", flag: "🇹🇭" },
+  VN: { name: "베트남", lang: "vi", flag: "🇻🇳" },
+  ID: { name: "인도네시아", lang: "id", flag: "🇮🇩" },
+  MY: { name: "말레이시아", lang: "en", flag: "🇲🇾" },
+  FR: { name: "프랑스", lang: "fr", flag: "🇫🇷" },
+  DE: { name: "독일", lang: "de", flag: "🇩🇪" },
+  ES: { name: "스페인", lang: "es", flag: "🇪🇸" },
+  IT: { name: "이탈리아", lang: "it", flag: "🇮🇹" },
+  RU: { name: "러시아", lang: "ru", flag: "🇷🇺" },
+  AE: { name: "UAE", lang: "ar", flag: "🇦🇪" },
+};
+
+export const LANG_NAME: Record<string, string> = {
+  ko: "한국어", ja: "일본어", en: "영어", zh: "중국어(간체)", "zh-TW": "중국어(번체)", "zh-HK": "광둥어/번체",
+  th: "태국어", vi: "베트남어", id: "인도네시아어", fr: "프랑스어", de: "독일어", es: "스페인어", it: "이탈리아어", ru: "러시아어", ar: "아랍어",
+};
+
+export function langForCountry(country: string | null | undefined): string {
+  return (country && COUNTRY[country.toUpperCase()]?.lang) || "en";
+}
+
+export function defaultTerms(s: SeedingSettings): SeedingTerms {
+  return {
+    meal_krw: s.offer_meal_krw,
+    collab: s.offer_collab,
+    secondary_use: s.offer_secondary_use,
+    bonus_views: s.bonus_views,
+    bonus_krw: s.bonus_krw,
+  };
+}
+
+/** 비딩 결과를 상한 안으로 자른다 — AI가 상한을 넘겨 약속하는 일을 막는다. */
+export function clampTerms(t: SeedingTerms, s: SeedingSettings): SeedingTerms {
+  return {
+    ...t,
+    meal_krw: Math.min(Math.max(0, Math.round(t.meal_krw || 0)), s.max_meal_krw),
+    bonus_krw: Math.min(Math.max(0, Math.round(t.bonus_krw || 0)), s.max_bonus_krw),
+    bonus_views: Math.max(0, Math.round(t.bonus_views || s.bonus_views)),
+  };
+}
+
+export const fmtKrw = (n: number | null | undefined) => (n == null ? "-" : `${Math.round(n).toLocaleString("ko-KR")}원`);
+export const fmtNum = (n: number | null | undefined) =>
+  n == null ? "-" : n >= 10000 ? `${(n / 10000).toFixed(n >= 100000 ? 0 : 1)}만` : n.toLocaleString("ko-KR");
+
+export type DraftStage = "first_dm" | "negotiating" | "agreed" | "scheduled" | "no_deal" | "approved_confirm" | "declined_notice";
+
+export type DraftResult = {
+  reply: string;              // 상대 언어로 쓴 보낼 메시지
+  reply_ko: string;           // 지점장용 한국어 번역
+  stage: DraftStage;          // AI가 판단한 다음 상태
+  terms: SeedingTerms | null; // 지금까지 합의/제안 조건
+  visit_at: string | null;    // ISO (KST 기준으로 해석) — 날짜가 정해졐 때만
+  visit_party: number | null;
+  summary_ko: string;         // 대화 요약(한국어, 2~3문장)
+  incoming_ko: string | null; // 상대 마지막 메시지 번역
+};
+
+export type DraftInput = {
+  storeName: string;
+  settings: SeedingSettings;
+  candidate: SeedingCandidate;
+  history: Pick<SeedingMessage, "direction" | "text" | "sent_at">[];
+  /** 방금 들어온 상대 메시지(아직 history에 없을 수 있음) */
+  incoming?: string | null;
+  /** 지점장이 결정한 뒤 보내는 확정/보류 안내일 때 */
+  purpose?: "reply" | "first_dm" | "approved_confirm" | "declined_notice";
+  todayKst: string; // YYYY-MM-DD
+};
+
+/**
+ * 시딩 DM/답장을 상대 언어로 쓴다. 조건 비딩은 설정의 상한 안에서만, 날짜가 정해지면
+ * stage=scheduled 로 돌려 지점장 결정으로 넘긴다. 실패하면 null.
+ */
+export async function draftSeedingMessage(input: DraftInput, apiKey: string): Promise<DraftResult | null> {
+  const { settings: s, candidate: c } = input;
+  const lang = c.language || langForCountry(c.country);
+  const base = defaultTerms(s);
+  const current = c.agreed_terms ?? c.proposed_terms ?? base;
+  const purpose = input.purpose ?? (input.history.length === 0 ? "first_dm" : "reply");
+  const hist = input.history
+    .slice(-20)
+    .map((m) => `${m.direction === "out" ? "[우리]" : "[상대]"} ${m.text}`)
+    .join("\n");
+
+  const prompt = `너는 레스토랑 "${input.storeName}"의 인플루언서 협업(시딩) 담당자야. 인스타그램 DM으로 인플루언서와 대화한다.
+오늘(한국): ${input.todayKst}
+
+[매장 소개]
+${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
+
+[상대]
+- 아이디: @${c.ig_handle}${c.display_name ? ` (${c.display_name})` : ""}
+- 국가 추정: ${c.country ?? "?"} · 팔로워 ${c.followers ?? "?"} · 최근 릴스 평균 조회수 ${c.avg_reel_views ?? "?"}
+- 반드시 이 언어로 써: ${LANG_NAME[lang] ?? lang} (${lang}). 번역투가 아닌 현지 인플루언서에게 보내는 자연스러운 DM 톤. 이모지는 1~2개까지.
+
+[우리 제안 (기본)]
+- 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원 (외화로 쓸 땐 대략 환산해 함께 표기)
+- 릴스 공동 게시자(collab) 태그: ${base.collab ? "요청" : "요청 안 함"}
+- 2차 가공(우리 채널·광고에 콘텐츠 재사용) 허용: ${base.secondary_use ? "요청" : "요청 안 함"}
+- 조회수 보너스: 게시 후 30일 안에 ${base.bonus_views.toLocaleString("ko-KR")}회 이상이면 ${base.bonus_krw.toLocaleString("ko-KR")}원 추가
+[비딩 상한 — 절대 넘기지 마] 식사권 최대 ${s.max_meal_krw.toLocaleString("ko-KR")}원, 보너스 최대 ${s.max_bonus_krw.toLocaleString("ko-KR")}원. 상대가 그 이상을 요구하면 상한 안에서 대안을 제시하고, 그래도 안 되면 stage를 no_deal로.
+[현재 조건] ${JSON.stringify(current)}
+
+[지금까지 대화]
+${hist || "(없음)"}
+${input.incoming ? `\n[방금 들어온 상대 메시지]\n${input.incoming}` : ""}
+
+[이번에 할 일: ${purpose}]
+${
+  purpose === "first_dm"
+    ? "첫 DM. 짧게(5~7문장): 누구인지, 왜 이 사람인지(최근 콘텐츠 한 가지 언급 가능하면), 제안 4가지를 한 줄씩, 관심 있으면 방문 가능한 날짜를 알려달라고 마무리."
+    : purpose === "approved_confirm"
+      ? "지점장이 진행을 확정했다. 합의 조건과 방문 일시를 다시 정리해 확정 안내를 보내고, 당일 매장에서 이름을 말하면 된다고 안내. stage는 approved_confirm."
+      : purpose === "declined_notice"
+        ? "지점장이 이번엔 진행하지 않기로 했다. 정중하게 이번 일정은 어렵고 다음 기회에 연락하겠다고 안내. stage는 declined_notice."
+        : "상대 메시지에 답한다. 질문엔 답하고, 조건 조정 요구는 상한 안에서 비딩하고, 조건이 맞으면 방문 날짜·시간·인원을 구체적으로 확정해라. 날짜·시간·인원이 모두 정해지면 stage=scheduled 와 visit_at(ISO, 한국시간, 예 2026-12-10T18:30:00+09:00)을 채운다. 조건은 맞는데 날짜만 남았으면 agreed. 아직 조율 중이면 negotiating. 상대가 거절했거나 상한을 넘겨 합의가 불가능하면 no_deal."
+}
+
+아래 JSON만 출력(설명·코드블록 없이):
+{"reply":"보낼 메시지(상대 언어)","reply_ko":"그 메시지의 한국어 번역","stage":"first_dm|negotiating|agreed|scheduled|no_deal|approved_confirm|declined_notice","terms":{"meal_krw":0,"collab":true,"secondary_use":true,"bonus_views":0,"bonus_krw":0,"note":"조건 메모(한국어, 없으면 null)"},"visit_at":null,"visit_party":null,"summary_ko":"지점장용 2~3문장 요약","incoming_ko":"상대 마지막 메시지 한국어 번역(없으면 null)"}`;
+
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1500, thinking: { type: "disabled" }, messages: [{ role: "user", content: prompt }] }),
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+  const text = data.content?.find((c) => c.type === "text")?.text?.trim();
+  if (!text) return null;
+  try {
+    const j = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Partial<DraftResult> & { terms?: Partial<SeedingTerms> | null };
+    if (typeof j.reply !== "string" || !j.reply.trim()) return null;
+    const stages: DraftStage[] = ["first_dm", "negotiating", "agreed", "scheduled", "no_deal", "approved_confirm", "declined_notice"];
+    const stage = stages.includes(j.stage as DraftStage) ? (j.stage as DraftStage) : purpose === "first_dm" ? "first_dm" : "negotiating";
+    const terms = j.terms
+      ? clampTerms(
+          {
+            meal_krw: Number(j.terms.meal_krw ?? current.meal_krw),
+            collab: typeof j.terms.collab === "boolean" ? j.terms.collab : current.collab,
+            secondary_use: typeof j.terms.secondary_use === "boolean" ? j.terms.secondary_use : current.secondary_use,
+            bonus_views: Number(j.terms.bonus_views ?? current.bonus_views),
+            bonus_krw: Number(j.terms.bonus_krw ?? current.bonus_krw),
+            note: typeof j.terms.note === "string" ? j.terms.note : null,
+          },
+          s
+        )
+      : null;
+    const visitAt = typeof j.visit_at === "string" && !Number.isNaN(Date.parse(j.visit_at)) ? new Date(j.visit_at).toISOString() : null;
+    return {
+      reply: j.reply.trim(),
+      reply_ko: typeof j.reply_ko === "string" ? j.reply_ko : "",
+      stage: visitAt ? stage : stage === "scheduled" ? "agreed" : stage,
+      terms,
+      visit_at: visitAt,
+      visit_party: typeof j.visit_party === "number" ? j.visit_party : null,
+      summary_ko: typeof j.summary_ko === "string" ? j.summary_ko : "",
+      incoming_ko: typeof j.incoming_ko === "string" ? j.incoming_ko : null,
+    };
+  } catch {
+    return null;
+  }
+}
