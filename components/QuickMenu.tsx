@@ -54,6 +54,8 @@ const AD_REPORT_ITEM = { href: "/ad-report", label: "광고 리포트", icon: Me
 const AD_BOARD_ITEM = { href: "/ad-report/board", label: "성과 확인", icon: ClipboardCheckIcon } as const;
 // 체험단 검증 — 리뷰노트 지원자 블로그 자동 확인. 지점장(자기 매장)·마스터(전 매장).
 const RECRUIT_ITEM = { href: "/recruit", label: "리뷰노트 체험단", icon: StarIcon } as const;
+// 인스타 인플루언서 시딩 — 조건 탐색·DM 제안·비딩·방문 일정 → 지점장 결정. 지점장(자기 매장)·마스터(전 매장).
+const SEEDING_ITEM = { href: "/seeding", label: "인플루언서 시딩", icon: MegaphoneIcon } as const;
 
 const EMPLOYEE_ITEMS = [
   ATTENDANCE_ITEM,
@@ -102,8 +104,8 @@ export default function QuickMenu({
     : employeeOnly
       ? EMPLOYEE_ITEMS
       : isMaster
-        ? [PLAN_ITEM, ...ALL_ITEMS.filter((i) => !MASTER_EXCLUDED_HREFS.includes(i.href)), ATTENDANCE_ITEM, AD_REPORT_ITEM, AD_BOARD_ITEM, RECRUIT_ITEM, HR_ITEM, ACCOUNTS_ITEM, LOAN_ITEM, MODULES_ITEM, STABILITY_ITEM]
-        : [ATTENDANCE_ITEM, ...ALL_ITEMS, REVIEW_REPORT_ITEM, ...(showAdReport ? [AD_REPORT_ITEM] : []), AD_BOARD_ITEM, RECRUIT_ITEM, HR_ITEM, MY_REVIEW_ITEM];
+        ? [PLAN_ITEM, ...ALL_ITEMS.filter((i) => !MASTER_EXCLUDED_HREFS.includes(i.href)), ATTENDANCE_ITEM, AD_REPORT_ITEM, AD_BOARD_ITEM, RECRUIT_ITEM, SEEDING_ITEM, HR_ITEM, ACCOUNTS_ITEM, LOAN_ITEM, MODULES_ITEM, STABILITY_ITEM]
+        : [ATTENDANCE_ITEM, ...ALL_ITEMS, REVIEW_REPORT_ITEM, ...(showAdReport ? [AD_REPORT_ITEM] : []), AD_BOARD_ITEM, RECRUIT_ITEM, SEEDING_ITEM, HR_ITEM, MY_REVIEW_ITEM];
   // 브랜드가 끈 기능 모듈의 화면은 메뉴에서 뺀다(lib/modules.ts).
   const items = allItems.filter((i) => pathAllowed(i.href, activeModules));
 
