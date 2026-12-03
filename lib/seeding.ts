@@ -1,7 +1,7 @@
 // 인스타 인플루언서 시딩 — 공용 상수·AI 대화.
 // 흐름: found → (지점장 DM 승인) dm_approved → dm_sent → negotiating → agreed → scheduled
 //       → (지점장 결정) approved | declined → done.   그 외 rejected / no_reply / failed.
-import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingSettings, SeedingTerms } from "@/lib/types";
+import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingPlatform, SeedingSettings, SeedingTerms } from "@/lib/types";
 
 const CLAUDE_MODEL = "claude-sonnet-5";
 
@@ -60,6 +60,14 @@ export const COUNTRY: Record<string, { name: string; lang: string; flag: string 
   AE: { name: "UAE", lang: "ar", flag: "🇦🇪" },
 };
 
+export const PLATFORM: Record<SeedingPlatform, { label: string; short: string; profileUrl: (handle: string) => string; defaultLang: string | null; color: string }> = {
+  instagram: { label: "인스타그램", short: "IG", profileUrl: (h) => `https://www.instagram.com/${h}/`, defaultLang: null, color: "bg-pink-50 text-pink-700" },
+  tiktok: { label: "틱톡", short: "TikTok", profileUrl: (h) => `https://www.tiktok.com/@${h}`, defaultLang: null, color: "bg-gray-900 text-white" },
+  // 샤오홍슈는 아이디 대신 사용자 id(프로필 주소의 끝)로 연다. 언어는 중국어 기본.
+  xiaohongshu: { label: "샤오홍슈", short: "RED", profileUrl: (h) => `https://www.xiaohongshu.com/user/profile/${h}`, defaultLang: "zh", color: "bg-red-50 text-red-700" },
+};
+export const PLATFORM_KEYS = Object.keys(PLATFORM) as SeedingPlatform[];
+
 export const LANG_NAME: Record<string, string> = {
   ko: "한국어", ja: "일본어", en: "영어", zh: "중국어(간체)", "zh-TW": "중국어(번체)", "zh-HK": "광둥어/번체",
   th: "태국어", vi: "베트남어", id: "인도네시아어", fr: "프랑스어", de: "독일어", es: "스페인어", it: "이탈리아어", ru: "러시아어", ar: "아랍어",
@@ -74,10 +82,14 @@ export function defaultTerms(s: SeedingSettings): SeedingTerms {
     meal_krw: s.offer_meal_krw,
     collab: s.offer_collab,
     secondary_use: s.offer_secondary_use,
+    secondary_use_months: s.offer_secondary_use ? s.secondary_use_months : null,
+    secondary_use_scope: s.offer_secondary_use ? s.secondary_use_scope : null,
     bonus_views: s.bonus_views,
     bonus_krw: s.bonus_krw,
   };
 }
+
+export const SCOPE_LABEL: Record<"sns" | "ads", string> = { sns: "우리 SNS 재게시만", ads: "우리 SNS 재게시 + 유료 광고 소재" };
 
 /** 비딩 결과를 상한 안으로 자른다 — AI가 상한을 넘겨 약속하는 일을 막는다. */
 export function clampTerms(t: SeedingTerms, s: SeedingSettings): SeedingTerms {
@@ -124,7 +136,11 @@ export type DraftInput = {
  */
 export async function draftSeedingMessage(input: DraftInput, apiKey: string): Promise<DraftResult | null> {
   const { settings: s, candidate: c } = input;
-  const lang = c.language || langForCountry(c.country);
+  const lang = c.language || PLATFORM[c.platform]?.defaultLang || langForCountry(c.country);
+  const pf = PLATFORM[c.platform]?.label ?? c.platform;
+  const secondary = s.offer_secondary_use
+    ? `요청 — 게시 후 ${s.secondary_use_months}개월 동안 ${SCOPE_LABEL[s.secondary_use_scope]}${s.secondary_use_credit ? ", 재사용 시 원작자 아이디 표기" : ""}. 상대가 광고 사용을 거부하면 'SNS 재게시만'으로 물러나고, 그것도 거부하면 2차 가공 없이 진행 가능(그때 terms.secondary_use=false).`
+    : "요청 안 함";
   const base = defaultTerms(s);
   const current = c.agreed_terms ?? c.proposed_terms ?? base;
   const purpose = input.purpose ?? (input.history.length === 0 ? "first_dm" : "reply");
@@ -133,21 +149,21 @@ export async function draftSeedingMessage(input: DraftInput, apiKey: string): Pr
     .map((m) => `${m.direction === "out" ? "[우리]" : "[상대]"} ${m.text}`)
     .join("\n");
 
-  const prompt = `너는 레스토랑 "${input.storeName}"의 인플루언서 협업(시딩) 담당자야. 인스타그램 DM으로 인플루언서와 대화한다.
+  const prompt = `너는 레스토랑 "${input.storeName}"의 인플루언서 협업(시딩) 담당자야. ${pf} DM(쪽지)으로 인플루언서와 대화한다.
 오늘(한국): ${input.todayKst}
 
 [매장 소개]
 ${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
 
 [상대]
-- 아이디: @${c.ig_handle}${c.display_name ? ` (${c.display_name})` : ""}
+- 플랫폼: ${pf} · 아이디: ${c.ig_handle}${c.display_name ? ` (${c.display_name})` : ""}
 - 국가 추정: ${c.country ?? "?"} · 팔로워 ${c.followers ?? "?"} · 최근 릴스 평균 조회수 ${c.avg_reel_views ?? "?"}
 - 반드시 이 언어로 써: ${LANG_NAME[lang] ?? lang} (${lang}). 번역투가 아닌 현지 인플루언서에게 보내는 자연스러운 DM 톤. 이모지는 1~2개까지.
 
 [우리 제안 (기본)]
 - 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원 (외화로 쓸 땐 대략 환산해 함께 표기)
 - 릴스 공동 게시자(collab) 태그: ${base.collab ? "요청" : "요청 안 함"}
-- 2차 가공(우리 채널·광고에 콘텐츠 재사용) 허용: ${base.secondary_use ? "요청" : "요청 안 함"}
+- 2차 가공(우리가 콘텐츠를 재사용하는 허락): ${secondary}
 - 조회수 보너스: 게시 후 30일 안에 ${base.bonus_views.toLocaleString("ko-KR")}회 이상이면 ${base.bonus_krw.toLocaleString("ko-KR")}원 추가
 [비딩 상한 — 절대 넘기지 마] 식사권 최대 ${s.max_meal_krw.toLocaleString("ko-KR")}원, 보너스 최대 ${s.max_bonus_krw.toLocaleString("ko-KR")}원. 상대가 그 이상을 요구하면 상한 안에서 대안을 제시하고, 그래도 안 되면 stage를 no_deal로.
 [현재 조건] ${JSON.stringify(current)}
@@ -168,7 +184,7 @@ ${
 }
 
 아래 JSON만 출력(설명·코드블록 없이):
-{"reply":"보낼 메시지(상대 언어)","reply_ko":"그 메시지의 한국어 번역","stage":"first_dm|negotiating|agreed|scheduled|no_deal|approved_confirm|declined_notice","terms":{"meal_krw":0,"collab":true,"secondary_use":true,"bonus_views":0,"bonus_krw":0,"note":"조건 메모(한국어, 없으면 null)"},"visit_at":null,"visit_party":null,"summary_ko":"지점장용 2~3문장 요약","incoming_ko":"상대 마지막 메시지 한국어 번역(없으면 null)"}`;
+{"reply":"보낼 메시지(상대 언어)","reply_ko":"그 메시지의 한국어 번역","stage":"first_dm|negotiating|agreed|scheduled|no_deal|approved_confirm|declined_notice","terms":{"meal_krw":0,"collab":true,"secondary_use":true,"secondary_use_months":${s.secondary_use_months},"secondary_use_scope":"sns|ads","bonus_views":0,"bonus_krw":0,"note":"조건 메모(한국어, 없으면 null)"},"visit_at":null,"visit_party":null,"summary_ko":"지점장용 2~3문장 요약","incoming_ko":"상대 마지막 메시지 한국어 번역(없으면 null)"}`;
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -190,6 +206,8 @@ ${
             meal_krw: Number(j.terms.meal_krw ?? current.meal_krw),
             collab: typeof j.terms.collab === "boolean" ? j.terms.collab : current.collab,
             secondary_use: typeof j.terms.secondary_use === "boolean" ? j.terms.secondary_use : current.secondary_use,
+            secondary_use_months: typeof j.terms.secondary_use_months === "number" ? j.terms.secondary_use_months : current.secondary_use_months ?? null,
+            secondary_use_scope: j.terms.secondary_use_scope === "sns" || j.terms.secondary_use_scope === "ads" ? j.terms.secondary_use_scope : current.secondary_use_scope ?? null,
             bonus_views: Number(j.terms.bonus_views ?? current.bonus_views),
             bonus_krw: Number(j.terms.bonus_krw ?? current.bonus_krw),
             note: typeof j.terms.note === "string" ? j.terms.note : null,

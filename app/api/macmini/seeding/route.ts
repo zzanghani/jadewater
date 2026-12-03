@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { sendPush } from "@/lib/webpush";
 import { kstDateString } from "@/lib/date";
 import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, type DraftStage } from "@/lib/seeding";
-import type { SeedingCandidate, SeedingCandidateStatus, SeedingReel, SeedingSettings, SeedingTerms } from "@/lib/types";
+import type { SeedingCandidate, SeedingCandidateStatus, SeedingPlatform, SeedingReel, SeedingSettings, SeedingTerms } from "@/lib/types";
 
 // 맥미니 인플루언서 시딩 작업기가 부르는 API.
 //   GET  → 할 일: 켜진 매장의 검색 조건, DM 보낼 후보(dm_approved), 답장을 확인할 후보(dm_sent/negotiating/agreed),
@@ -91,11 +91,13 @@ export async function GET(request: Request) {
 }
 
 function slim(c: SeedingCandidate) {
-  return { id: c.id, ig_handle: c.ig_handle, ig_user_id: c.ig_user_id, status: c.status, language: c.language, country: c.country, last_in_at: c.last_in_at, dm_sent_at: c.dm_sent_at };
+  return { id: c.id, platform: c.platform, ig_handle: c.ig_handle, ig_user_id: c.ig_user_id, status: c.status, language: c.language, country: c.country, last_in_at: c.last_in_at, dm_sent_at: c.dm_sent_at };
 }
 
 type FoundItem = {
+  platform?: SeedingPlatform;
   ig_handle: string;
+  linked_accounts?: Record<string, string> | null;
   ig_user_id?: string | null;
   display_name?: string | null;
   country?: string | null;
@@ -156,12 +158,14 @@ export async function POST(request: Request) {
       for (const it of items) {
         const handle = String(it.ig_handle ?? "").replace(/^@/, "").trim().toLowerCase();
         if (!handle) continue;
-        const country = it.country ? String(it.country).toUpperCase() : null;
+        const platform: SeedingPlatform = it.platform === "tiktok" || it.platform === "xiaohongshu" ? it.platform : "instagram";
+        const country = it.country ? String(it.country).toUpperCase() : platform === "xiaohongshu" ? "CN" : null;
         const fields = {
+          linked_accounts: it.linked_accounts ?? null,
           ig_user_id: it.ig_user_id ?? null,
           display_name: it.display_name ?? null,
           country,
-          language: it.language ?? langForCountry(country),
+          language: it.language ?? (platform === "xiaohongshu" ? "zh" : langForCountry(country)),
           followers: it.followers ?? null,
           avg_reel_views: it.avg_reel_views ?? null,
           max_reel_views: it.max_reel_views ?? null,
@@ -170,13 +174,14 @@ export async function POST(request: Request) {
           score: it.score ?? null,
           updated_at: new Date().toISOString(),
         };
-        const { data: existing } = await supabase.from("seeding_candidates").select("id").eq("store_id", storeId).eq("ig_handle", handle).maybeSingle();
+        const { data: existing } = await supabase.from("seeding_candidates").select("id").eq("store_id", storeId).eq("platform", platform).eq("ig_handle", handle).maybeSingle();
         if (existing) {
           await supabase.from("seeding_candidates").update(fields).eq("id", existing.id);
           updated++;
         } else {
           const { error } = await supabase.from("seeding_candidates").insert({
             store_id: storeId,
+            platform,
             ig_handle: handle,
             ...fields,
             // 지점장 승인이 필요 없으면 바로 발송 대기로.
@@ -273,7 +278,7 @@ export async function POST(request: Request) {
         patch.notified_at = now;
         await notifyStore(supabase, ctx.c.store_id, {
           title: `${ctx.storeName} 인플루언서 방문 제안`,
-          body: `@${ctx.c.ig_handle} · ${d.visit_at ? new Date(d.visit_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "일정 미정"} · 식사권 ${fmtKrw(terms?.meal_krw)} — 진행할지 결정해 주세요.`,
+          body: `${ctx.c.platform === "instagram" ? "@" : ""}${ctx.c.ig_handle} · ${d.visit_at ? new Date(d.visit_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "일정 미정"} · 식사권 ${fmtKrw(terms?.meal_krw)} — 진행할지 결정해 주세요.`,
           url: "/seeding",
         });
       }
