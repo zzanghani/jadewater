@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { sendPush } from "@/lib/webpush";
 import { kstDateString } from "@/lib/date";
-import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, type DraftStage } from "@/lib/seeding";
+import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, planFor, ymd, type DraftStage } from "@/lib/seeding";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingPlatform, SeedingReel, SeedingSettings, SeedingTerms } from "@/lib/types";
 
 // 맥미니 인플루언서 시딩 작업기가 부르는 API.
@@ -45,6 +45,7 @@ async function notifyStore(supabase: Supa, storeId: string, payload: { title: st
 }
 
 const todayStartIso = () => new Date(`${kstDateString(0)}T00:00:00+09:00`).toISOString();
+void ymd;
 
 export async function GET(request: Request) {
   const supabase = createServiceClient();
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
   const ids = (settings ?? []).map((s) => s.store_id);
   if (ids.length === 0) return NextResponse.json({ stores: [] });
 
-  const [{ data: work }, { data: sentToday }] = await Promise.all([
+  const [{ data: work }, { data: sentToday }, { data: targets }] = await Promise.all([
     supabase
       .from("seeding_candidates")
       .select("*")
@@ -67,7 +68,9 @@ export async function GET(request: Request) {
       .in("status", ["dm_approved", "dm_sent", "negotiating", "agreed", "approved", "declined"])
       .order("updated_at"),
     supabase.from("seeding_candidates").select("store_id").in("store_id", ids).gte("dm_sent_at", todayStartIso()),
+    supabase.from("seeding_targets").select("*").in("store_id", ids).eq("status", "active"),
   ]);
+  const targetById = new Map((targets ?? []).map((t) => [t.id, t]));
   const sentCount = new Map<string, number>();
   for (const r of sentToday ?? []) sentCount.set(r.store_id, (sentCount.get(r.store_id) ?? 0) + 1);
 
@@ -77,6 +80,17 @@ export async function GET(request: Request) {
     const needNotice = mine.filter(
       (c) => (c.status === "approved" || c.status === "declined") && c.decided_at && (!c.last_message_at || c.last_message_at < c.decided_at)
     );
+    // 업로드 독촉: 진행 확정 + 방문일 지남 + 업로드 미확인 + (방문 후 lead+3일 경과) + 최근 5일 내 독촉 없음
+    const now = Date.now();
+    const toFollowup = mine
+      .filter((c) => c.status === "approved" && !c.uploaded_at && (c.visited_at || c.visit_at))
+      .filter((c) => {
+        const visited = new Date((c.visited_at ?? c.visit_at)!).getTime();
+        const lead: number = (c.target_id ? targetById.get(c.target_id)?.upload_lead_days : undefined) ?? s.upload_lead_days;
+        const due = visited + (lead + 3) * 86_400_000;
+        const recentlyAsked = c.followup_at && now - new Date(c.followup_at).getTime() < 5 * 86_400_000;
+        return now > due && !recentlyAsked && now - visited < 45 * 86_400_000;
+      });
     return {
       store_id: s.store_id,
       store_name: storeName.get(s.store_id) ?? "매장",
@@ -85,6 +99,7 @@ export async function GET(request: Request) {
       to_dm: mine.filter((c) => c.status === "dm_approved").map(slim),
       to_check: mine.filter((c) => ["dm_sent", "negotiating", "agreed"].includes(c.status)).map(slim),
       to_notice: needNotice.map(slim),
+      to_followup: toFollowup.map(slim),
     };
   });
   return NextResponse.json({ stores: out });
@@ -207,10 +222,23 @@ export async function POST(request: Request) {
       if (!apiKey) return NextResponse.json({ error: "ANTHROPIC_API_KEY 없음" }, { status: 500 });
       const ctx = await loadCtx(supabase, String(body.candidate_id ?? ""));
       if (!ctx) return NextResponse.json({ error: "candidate not found" }, { status: 404 });
-      const purpose =
-        ctx.c.status === "approved" ? "approved_confirm" : ctx.c.status === "declined" ? "declined_notice" : ctx.history.length === 0 ? "first_dm" : "reply";
-      const d = await draftSeedingMessage({ storeName: ctx.storeName, settings: ctx.s, candidate: ctx.c, history: ctx.history, purpose, todayKst: kstDateString(0) }, apiKey);
+      const wantFollowup = body.purpose === "upload_followup";
+      const purpose = wantFollowup
+        ? "upload_followup"
+        : ctx.c.status === "approved" ? "approved_confirm" : ctx.c.status === "declined" ? "declined_notice" : ctx.history.length === 0 ? "first_dm" : "reply";
+      let followup: { days_since_visit: number; upload_by: string | null } | null = null;
+      if (wantFollowup) {
+        const visited = new Date((ctx.c.visited_at ?? ctx.c.visit_at ?? new Date().toISOString())).getTime();
+        let uploadBy: string | null = null;
+        if (ctx.c.target_id) {
+          const { data: t } = await supabase.from("seeding_targets").select("*").eq("id", ctx.c.target_id).maybeSingle();
+          if (t) uploadBy = planFor(t.peak_start, t).upload_by;
+        }
+        followup = { days_since_visit: Math.floor((Date.now() - visited) / 86_400_000), upload_by: uploadBy };
+      }
+      const d = await draftSeedingMessage({ storeName: ctx.storeName, settings: ctx.s, candidate: ctx.c, history: ctx.history, purpose, followup, todayKst: kstDateString(0) }, apiKey);
       if (!d) return NextResponse.json({ error: "draft failed" }, { status: 502 });
+      if (wantFollowup) await supabase.from("seeding_candidates").update({ followup_at: new Date().toISOString() }).eq("id", ctx.c.id);
       return NextResponse.json({ ok: true, text: d.reply, text_ko: d.reply_ko, lang: ctx.c.language ?? langForCountry(ctx.c.country), purpose });
     }
 
@@ -297,6 +325,21 @@ export async function POST(request: Request) {
         .from("seeding_candidates")
         .update({ status, worker_note: typeof body.note === "string" ? body.note : null, updated_at: new Date().toISOString() })
         .eq("id", id);
+      return NextResponse.json({ ok: true });
+    }
+
+    // 작업기가 상대 계정에서 우리 매장 게시물을 발견했을 때
+    case "uploaded": {
+      const id = String(body.candidate_id ?? "");
+      const { data: c } = await supabase.from("seeding_candidates").select("visited_at, visit_at, store_id, ig_handle").eq("id", id).maybeSingle();
+      if (!c) return NextResponse.json({ error: "candidate not found" }, { status: 404 });
+      const now = new Date().toISOString();
+      await supabase
+        .from("seeding_candidates")
+        .update({ status: "done", uploaded_at: typeof body.at === "string" ? body.at : now, upload_url: typeof body.url === "string" ? body.url : null, upload_views: typeof body.views === "number" ? body.views : null, visited_at: c.visited_at ?? c.visit_at ?? now, updated_at: now })
+        .eq("id", id);
+      const { data: store } = await supabase.from("stores").select("name").eq("id", c.store_id).maybeSingle();
+      await notifyStore(supabase, c.store_id, { title: `${store?.name ?? "매장"} 인플루언서 게시물 올라옴`, body: `${c.ig_handle} 콘텐츠가 올라왔어요. 조회수 추이를 확인해 보세요.`, url: "/seeding" });
       return NextResponse.json({ ok: true });
     }
 
