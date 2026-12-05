@@ -122,6 +122,7 @@ type FoundItem = {
   max_reel_views?: number | null;
   recent_reels?: SeedingReel[] | null;
   bio?: string | null;
+  resident_hint?: string | null;
   score?: number | null;
 };
 
@@ -186,6 +187,7 @@ export async function POST(request: Request) {
           max_reel_views: it.max_reel_views ?? null,
           recent_reels: it.recent_reels ?? null,
           bio: it.bio ?? null,
+          resident_hint: it.resident_hint ? String(it.resident_hint).slice(0, 80) : null,
           score: it.score ?? null,
           updated_at: new Date().toISOString(),
         };
