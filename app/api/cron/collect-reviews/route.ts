@@ -94,62 +94,65 @@ export async function GET(request: Request) {
   }
 
   for (const store of stores ?? []) {
-    if (!store.google_place_id) {
-      results[store.name] = "건너뜀: google_place_id 없음";
-      continue;
-    }
-
-    const placeResult = await fetchGooglePlaceSnapshot(store.google_place_id, apiKey);
-    if (!placeResult.ok) {
-      // 구글 조회가 막히면 그 매장은 통째로 건너뛴다(블로그·AI요약도). 이유를 결과에 남기고
-      // 서버 로그에도 찍어 Vercel 오류 화면과 헬스체크에서 보이게 한다.
-      googleFailures++;
-      console.error(`[collect-reviews] ${store.name} 구글 조회 실패: ${placeResult.error}`);
-      results[store.name] = `수집 실패 (${placeResult.error})`;
-      continue;
-    }
-    const snapshot = placeResult.snapshot;
-
-    // 증가 건수는 "직전에 성공한 수집" 대비로 센다. 어제 행이 없으면(며칠 멈췄던 경우)
-    // 그 전 마지막 행과 비교해서 멈춘 기간 동안 늘어난 리뷰 수가 그대로 보이게 한다.
-    const { data: prevStat } = await supabase
-      .from("review_platform_stats")
-      .select("review_count")
-      .eq("store_id", store.id)
-      .eq("platform", "구글")
-      .lt("date", today)
-      .order("date", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const changeCount = prevStat ? snapshot.reviewCount - prevStat.review_count : 0;
-
-    await supabase.from("review_platform_stats").upsert(
-      {
-        store_id: store.id,
-        date: today,
-        platform: "구글",
-        rating: snapshot.rating,
-        review_count: snapshot.reviewCount,
-        change_count: changeCount,
-      },
-      { onConflict: "store_id,date,platform" }
-    );
-
+    // 구글 장소 ID가 없는 매장(정다미처럼 아직 구글 등록 전)은 구글 평점·리뷰만 건너뛰고
+    // 블로그 후기·AI 요약은 그대로 수집한다. (예전엔 매장을 통째로 건너뛰어 리포트가 비었다.)
     let reviewsError: string | null = null;
-    if (snapshot.reviews.length > 0) {
-      const { error } = await supabase.from("reviews").upsert(
-        snapshot.reviews.map((r) => ({
+    let googleNote = "";
+    if (!store.google_place_id) {
+      googleNote = "구글 건너뜀(장소 ID 없음)";
+    } else {
+      const placeResult = await fetchGooglePlaceSnapshot(store.google_place_id, apiKey);
+      if (!placeResult.ok) {
+        // 구글 조회가 막히면 그 매장은 통째로 건너뛴다(블로그·AI요약도). 이유를 결과에 남기고
+        // 서버 로그에도 찍어 Vercel 오류 화면과 헬스체크에서 보이게 한다.
+        googleFailures++;
+        console.error(`[collect-reviews] ${store.name} 구글 조회 실패: ${placeResult.error}`);
+        results[store.name] = `수집 실패 (${placeResult.error})`;
+        continue;
+      }
+      const snapshot = placeResult.snapshot;
+
+      // 증가 건수는 "직전에 성공한 수집" 대비로 센다. 어제 행이 없으면(며칠 멈췄던 경우)
+      // 그 전 마지막 행과 비교해서 멈춘 기간 동안 늘어난 리뷰 수가 그대로 보이게 한다.
+      const { data: prevStat } = await supabase
+        .from("review_platform_stats")
+        .select("review_count")
+        .eq("store_id", store.id)
+        .eq("platform", "구글")
+        .lt("date", today)
+        .order("date", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const changeCount = prevStat ? snapshot.reviewCount - prevStat.review_count : 0;
+
+      await supabase.from("review_platform_stats").upsert(
+        {
           store_id: store.id,
           date: today,
-          platform: "구글" as const,
-          rating: r.rating,
-          body: r.body,
-          source_review_id: r.sourceId,
-        })),
-        { onConflict: "store_id,platform,source_review_id", ignoreDuplicates: true }
+          platform: "구글",
+          rating: snapshot.rating,
+          review_count: snapshot.reviewCount,
+          change_count: changeCount,
+        },
+        { onConflict: "store_id,date,platform" }
       );
-      reviewsError = error?.message ?? null;
+
+      if (snapshot.reviews.length > 0) {
+        const { error } = await supabase.from("reviews").upsert(
+          snapshot.reviews.map((r) => ({
+            store_id: store.id,
+            date: today,
+            platform: "구글" as const,
+            rating: r.rating,
+            body: r.body,
+            source_review_id: r.sourceId,
+          })),
+          { onConflict: "store_id,platform,source_review_id", ignoreDuplicates: true }
+        );
+        reviewsError = error?.message ?? null;
+      }
+      googleNote = `구글 ${snapshot.rating}점 ${snapshot.reviewCount}건`;
     }
 
     let blogSummary = "";
@@ -236,8 +239,8 @@ export async function GET(request: Request) {
     }
 
     results[store.name] = reviewsError
-      ? `완료 (평점 ${snapshot.rating}, 총 ${snapshot.reviewCount}건) — 리뷰 저장 오류: ${reviewsError}${blogSummary}${summarySuffix}`
-      : `완료 (평점 ${snapshot.rating}, 총 ${snapshot.reviewCount}건, 증가 ${changeCount}건${blogSummary})${summarySuffix}`;
+      ? `완료 (${googleNote}) — 리뷰 저장 오류: ${reviewsError}${blogSummary}${summarySuffix}`
+      : `완료 (${googleNote}${blogSummary})${summarySuffix}`;
   }
 
   const storesWithPlace = (stores ?? []).filter((s) => s.google_place_id).length;
