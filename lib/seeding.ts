@@ -184,7 +184,28 @@ export type DraftInput = {
  * 시딩 DM/답장을 상대 언어로 쓴다. 조건 비딩은 설정의 상한 안에서만, 날짜가 정해지면
  * stage=scheduled 로 돌려 지점장 결정으로 넘긴다. 실패하면 null.
  */
+/** 보낼 글에 지정 언어가 아닌 글자가 섞였는지 본다(한국어가 아닌 DM에 한글이 섞이는 일이 실제로 있었다). 섞인 조각을 돌려준다. */
+export function foreignFragments(text: string, lang: string): string[] {
+  if (lang.startsWith("ko")) return [];
+  return [...new Set(text.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]+/g) ?? [])];
+}
+
+/** 초안을 받고, 다른 언어 글자가 섞였으면 그 부분을 짚어 최대 2번 다시 쓰게 한다. 끝내 섞이면 null(보내지 않는다). */
 export async function draftSeedingMessage(input: DraftInput, apiKey: string): Promise<DraftResult | null> {
+  const c = input.candidate;
+  const lang = c.language || PLATFORM[c.platform]?.defaultLang || langForCountry(c.country);
+  let fixNote = "";
+  for (let i = 0; i < 3; i++) {
+    const d = await draftOnce(input, apiKey, fixNote);
+    if (!d) return null;
+    const bad = foreignFragments(d.reply, lang);
+    if (bad.length === 0) return d;
+    fixNote = `\n[다시 쓰기] 방금 쓴 reply에 한글이 섞였다: ${bad.map((b) => `"${b}"`).join(", ")}. reply에는 한글을 한 글자도 쓰지 말고 전부 ${LANG_NAME[lang] ?? lang}로 옮겨 처음부터 다시 써라(지명 옥수는 그 언어 표기로).\n`;
+  }
+  return null;
+}
+
+async function draftOnce(input: DraftInput, apiKey: string, fixNote: string): Promise<DraftResult | null> {
   const { settings: s, candidate: c } = input;
   const lang = c.language || PLATFORM[c.platform]?.defaultLang || langForCountry(c.country);
   const pf = PLATFORM[c.platform]?.label ?? c.platform;
@@ -233,7 +254,7 @@ ${input.incoming ? `\n[방금 들어온 상대 메시지]\n${input.incoming}` : 
 [이번에 할 일: ${purpose}]
 ${
   purpose === "first_dm"
-    ? "첫 DM. 짧게(5~7문장): 누구인지, 왜 이 사람인지(최근 콘텐츠 한 가지 언급 가능하면), 제안 4가지를 한 줄씩, 관심 있으면 방문 가능한 날짜를 알려달라고 마무리."
+    ? "첫 DM. 짧게(5~7문장): 누구인지, 왜 이 사람인지(소개글에서 확인되는 것만), 제안 4가지를 한 줄씩, 관심 있으면 방문 가능한 날짜를 알려달라고 마무리."
     : purpose === "approved_confirm"
       ? "지점장이 진행을 확정했다. 합의 조건과 방문 일시를 다시 정리해 확정 안내를 보내고, 당일 매장에서 이름을 말하면 된다고 안내. stage는 approved_confirm."
       : purpose === "declined_notice"
@@ -243,6 +264,7 @@ ${
           : "상대 메시지에 답한다. 질문엔 답하고, 조건 조정 요구는 상한 안에서 비딩하고, 조건이 맞으면 방문 날짜·시간·인원을 구체적으로 확정해라. 날짜·시간·인원이 모두 정해지면 stage=scheduled 와 visit_at(ISO, 한국시간, 예 2026-12-10T18:30:00+09:00)을 채운다. 조건은 맞는데 날짜만 남았으면 agreed. 아직 조율 중이면 negotiating. 상대가 거절했거나 상한을 넘겨 합의가 불가능하면 no_deal."
 }
 
+${fixNote}
 아래 JSON만 출력(설명·코드블록 없이):
 {"reply":"보낼 메시지(상대 언어)","reply_ko":"그 메시지의 한국어 번역","stage":"first_dm|negotiating|agreed|scheduled|no_deal|approved_confirm|declined_notice","terms":{"meal_krw":0,"collab":true,"secondary_use":true,"secondary_use_months":${s.secondary_use_months},"secondary_use_scope":"sns|ads","bonus_views":0,"bonus_krw":0,"note":"조건 메모(한국어, 없으면 null)"},"visit_at":null,"visit_party":null,"summary_ko":"지점장용 2~3문장 요약","incoming_ko":"상대 마지막 메시지 한국어 번역(없으면 null)"}`;
 
