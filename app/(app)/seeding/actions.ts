@@ -1,7 +1,8 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { defaultTerms } from "@/lib/seeding";
+import { defaultTerms, draftSeedingMessage } from "@/lib/seeding";
+import { kstDateString } from "@/lib/date";
 import type { SeedingCandidate, SeedingMessage, SeedingSettings, SeedingTarget } from "@/lib/types";
 
 type Supa = Awaited<ReturnType<typeof createClient>>;
@@ -148,8 +149,8 @@ export async function reviewCandidates(storeId: string, ids: string[], decision:
   const { data: settings } = await auth.supabase.from("seeding_settings").select("*").eq("store_id", storeId).maybeSingle();
   const patch =
     decision === "approve_dm"
-      ? { status: "dm_approved" as const, proposed_terms: settings ? defaultTerms(settings) : null, updated_at: new Date().toISOString() }
-      : { status: "rejected" as const, updated_at: new Date().toISOString() };
+      ? { status: "dm_approved" as const, proposed_terms: settings ? defaultTerms(settings) : null, dm_draft: null, dm_draft_ko: null, dm_draft_at: null, dm_confirmed_at: null, dm_confirmed_by: null, updated_at: new Date().toISOString() }
+      : { status: "rejected" as const, dm_confirmed_at: null, updated_at: new Date().toISOString() };
   const { error } = await auth.supabase.from("seeding_candidates").update(patch).eq("store_id", storeId).in("id", ids).in("status", ["found", "dm_approved"]);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
@@ -273,4 +274,48 @@ export async function loadMessages(storeId: string, candidateId: string): Promis
   const { data, error } = await auth.supabase.from("seeding_messages").select("*").eq("candidate_id", candidateId).order("sent_at");
   if (error) return { ok: false, error: error.message };
   return { ok: true, rows: data ?? [] };
+}
+
+/** 발송 전 확인용 첫 DM 초안을 만들어 저장한다(이미 있으면 그대로, force면 다시 쓴다). 다시 쓰면 '진행' 확인은 풀린다. */
+export async function prepareDmDraft(storeId: string, candidateId: string, force = false): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return { ok: false, error: "AI 키가 설정되지 않았어요." };
+  const [{ data: c }, { data: s }, { data: store }] = await Promise.all([
+    auth.supabase.from("seeding_candidates").select("*").eq("id", candidateId).eq("store_id", storeId).maybeSingle(),
+    auth.supabase.from("seeding_settings").select("*").eq("store_id", storeId).maybeSingle(),
+    auth.supabase.from("stores").select("name").eq("id", storeId).maybeSingle(),
+  ]);
+  if (!c || !s) return { ok: false, error: "후보 또는 설정을 찾지 못했어요." };
+  if (c.status !== "dm_approved") return { ok: false, error: "발송 대기 상태가 아니에요." };
+  if (c.dm_draft && !force) return { ok: true };
+  const d = await draftSeedingMessage({ storeName: store?.name ?? "매장", settings: s as SeedingSettings, candidate: c as SeedingCandidate, history: [], purpose: "first_dm", todayKst: kstDateString(0) }, apiKey);
+  if (!d) return { ok: false, error: "초안을 만들지 못했어요. 잠시 뒤 '다시 쓰기'를 눌러 주세요." };
+  const now = new Date().toISOString();
+  const { error } = await auth.supabase.from("seeding_candidates").update({ dm_draft: d.reply, dm_draft_ko: d.reply_ko || null, dm_draft_at: now, dm_confirmed_at: null, dm_confirmed_by: null, updated_at: now }).eq("id", candidateId).eq("status", "dm_approved");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/** 초안을 확인하고 '진행' — 이때부터 작업기가 그 글 그대로 보낸다. */
+export async function confirmDm(storeId: string, ids: string[]): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  if (ids.length === 0) return { ok: true };
+  const now = new Date().toISOString();
+  const { error } = await auth.supabase.from("seeding_candidates").update({ dm_confirmed_at: now, dm_confirmed_by: auth.userId, updated_at: now }).eq("store_id", storeId).in("id", ids).eq("status", "dm_approved").not("dm_draft", "is", null);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/** 발송 취소 — '진행'만 풀거나(hold), 후보 목록으로 되돌린다(back). 이미 보낸 건 되돌릴 수 없다. */
+export async function cancelDm(storeId: string, id: string, mode: "hold" | "back"): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const now = new Date().toISOString();
+  const patch = mode === "hold" ? { dm_confirmed_at: null, dm_confirmed_by: null, updated_at: now } : { status: "found" as const, dm_draft: null, dm_draft_ko: null, dm_draft_at: null, dm_confirmed_at: null, dm_confirmed_by: null, updated_at: now };
+  const { error } = await auth.supabase.from("seeding_candidates").update(patch).eq("store_id", storeId).eq("id", id).eq("status", "dm_approved");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }

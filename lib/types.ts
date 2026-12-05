@@ -950,6 +950,12 @@ export type SeedingCandidate = {
   decided_by: string | null
   decided_at: string | null
   manager_note: string | null
+  // 발송 전 확인: 저장해 둔 첫 DM 초안과 지점장 '진행' 시각
+  dm_draft: string | null
+  dm_draft_ko: string | null
+  dm_draft_at: string | null
+  dm_confirmed_at: string | null
+  dm_confirmed_by: string | null
   dm_sent_at: string | null
   last_message_at: string | null
   last_in_at: string | null
