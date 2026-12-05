@@ -89,7 +89,31 @@ export function defaultTerms(s: SeedingSettings): SeedingTerms {
     secondary_use_scope: s.offer_secondary_use ? s.secondary_use_scope : null,
     bonus_views: s.bonus_views,
     bonus_krw: s.bonus_krw,
+    ...stepTerms(s),
   };
+}
+
+/** 구간 보너스 조건은 설정값 그대로 — 협상 대상이 아니다. */
+function stepTerms(s: SeedingSettings) {
+  const on = (s.bonus_step_views ?? 0) > 0 && (s.bonus_step_krw ?? 0) > 0;
+  return { bonus_step_views: on ? s.bonus_step_views : null, bonus_step_krw: on ? s.bonus_step_krw : null, bonus_cap_krw: (s.bonus_total_cap_krw ?? 0) > 0 ? s.bonus_total_cap_krw : null };
+}
+
+/** 조회수에 따라 줘야 할 보너스(원). 기준 미달이면 0. */
+export function bonusFor(t: SeedingTerms | null | undefined, views: number | null | undefined): number {
+  if (!t || views == null || !(t.bonus_views > 0) || views < t.bonus_views) return 0;
+  let krw = t.bonus_krw || 0;
+  if (t.bonus_step_views && t.bonus_step_krw) krw += Math.floor((views - t.bonus_views) / t.bonus_step_views) * t.bonus_step_krw;
+  return t.bonus_cap_krw ? Math.min(krw, t.bonus_cap_krw) : krw;
+}
+
+/** 보너스 조건을 한 줄로. */
+export function bonusLabel(t: SeedingTerms): string {
+  const n = (v: number) => v.toLocaleString("ko-KR");
+  let out = `${n(t.bonus_views)}회 이상이면 ${n(t.bonus_krw)}원`;
+  if (t.bonus_step_views && t.bonus_step_krw) out += `, 이후 ${n(t.bonus_step_views)}회마다 ${n(t.bonus_step_krw)}원 추가`;
+  if (t.bonus_cap_krw) out += ` (총 ${n(t.bonus_cap_krw)}원까지)`;
+  return out;
 }
 
 export const SCOPE_LABEL: Record<"sns" | "ads", string> = { sns: "우리 SNS 재게시만", ads: "우리 SNS 재게시 + 유료 광고 소재" };
@@ -101,6 +125,7 @@ export function clampTerms(t: SeedingTerms, s: SeedingSettings): SeedingTerms {
     meal_krw: Math.min(Math.max(0, Math.round(t.meal_krw || 0)), s.max_meal_krw),
     bonus_krw: Math.min(Math.max(0, Math.round(t.bonus_krw || 0)), s.max_bonus_krw),
     bonus_views: Math.max(0, Math.round(t.bonus_views || s.bonus_views)),
+    ...stepTerms(s),
   };
 }
 
@@ -189,7 +214,7 @@ ${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
 - 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원 (외화로 쓸 땐 대략 환산해 함께 표기)
 - 릴스 공동 게시자(collab) 태그: ${base.collab ? "요청" : "요청 안 함"}
 - 2차 가공(우리가 콘텐츠를 재사용하는 허락): ${secondary}
-- 조회수 보너스: 게시 후 30일 안에 ${base.bonus_views.toLocaleString("ko-KR")}회 이상이면 ${base.bonus_krw.toLocaleString("ko-KR")}원 추가
+- 조회수 보너스(게시 후 30일 조회수 기준): ${bonusLabel(base)}${base.bonus_step_views ? ". 구간 추가분(몇 회마다 얼마)과 총액 상한은 고정이라 협상에서 바꾸지 마. 첫 DM에서는 예시 한 개(예: 기준의 2배 조회수면 얼마)로 짧게 설명" : ""}
 [비딩 상한 — 절대 넘기지 마] 식사권 최대 ${s.max_meal_krw.toLocaleString("ko-KR")}원, 보너스 최대 ${s.max_bonus_krw.toLocaleString("ko-KR")}원. 상대가 그 이상을 요구하면 상한 안에서 대안을 제시하고, 그래도 안 되면 stage를 no_deal로.
 [현재 조건] ${JSON.stringify(current)}
 

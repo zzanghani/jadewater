@@ -850,6 +850,10 @@ export type SeedingTerms = {
   secondary_use_scope?: 'sns' | 'ads' | null
   bonus_views: number
   bonus_krw: number
+  // 구간 보너스 — 기준을 넘은 뒤 step_views 마다 step_krw 추가, cap_krw(0=없음)까지
+  bonus_step_views?: number | null
+  bonus_step_krw?: number | null
+  bonus_cap_krw?: number | null
   note?: string | null
 }
 
@@ -872,6 +876,10 @@ export type SeedingSettings = {
   bonus_views: number
   bonus_krw: number
   max_bonus_krw: number
+  // 구간 보너스: 기준 이후 bonus_step_views 마다 bonus_step_krw 추가(0이면 없음), 총액 상한(0이면 없음)
+  bonus_step_views: number
+  bonus_step_krw: number
+  bonus_total_cap_krw: number
   daily_dm_cap: number
   require_dm_approval: boolean
   sender_account: 'official' | 'burner'

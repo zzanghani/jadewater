@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { assignTarget, createTarget, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
-import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, STATUS_LABEL, STATUS_TONE, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
+import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
 import { upcomingHolidays } from "@/lib/seedingHolidays";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTarget, SeedingTerms } from "@/lib/types";
 
@@ -142,7 +142,7 @@ function Terms({ t }: { t: SeedingTerms | null }) {
     <ul className="space-y-0.5 text-xs">
       <li>식사권 <b>{fmtKrw(t.meal_krw)}</b></li>
       <li>공동 게시자 {t.collab ? "O" : "X"} · 2차 가공 {t.secondary_use ? `O (${t.secondary_use_months ?? "?"}개월 · ${t.secondary_use_scope ? SCOPE_LABEL[t.secondary_use_scope] : "범위 미정"})` : "X"}</li>
-      <li>보너스: {fmtNum(t.bonus_views)}회 이상이면 <b>{fmtKrw(t.bonus_krw)}</b></li>
+      <li>보너스: <b>{bonusLabel(t)}</b></li>
       {t.note && <li className="text-muted">{t.note}</li>}
     </ul>
   );
@@ -360,6 +360,7 @@ function ProgressList({ storeId, rows, finished, targets, settings, onChanged, p
               업로드 확인 {fmtDate(c.uploaded_at)}{c.visited_at ? ` · 방문 후 ${Math.max(0, Math.round((new Date(c.uploaded_at).getTime() - new Date(c.visited_at).getTime()) / 86_400_000))}일` : ""}
               {c.upload_url && <a href={c.upload_url} target="_blank" rel="noreferrer" className="ml-2 underline">게시물</a>}
               {c.upload_views != null && ` · ${fmtNum(c.upload_views)}회`}
+              {c.upload_views != null && bonusFor(c.agreed_terms ?? c.proposed_terms, c.upload_views) > 0 && ` · 보너스 ${fmtKrw(bonusFor(c.agreed_terms ?? c.proposed_terms, c.upload_views))}`}
             </div>
           )}
           {activeTargets.length > 0 && !showFinished && (
@@ -637,6 +638,9 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
           <Field label="식사권 비딩 상한 (원)" hint="AI가 협상해도 이 금액은 넘기지 않아요"><input inputMode="numeric" value={f.max_meal_krw.toLocaleString("ko-KR")} onChange={num("max_meal_krw")} className={inputCls} /></Field>
           <Field label="보너스 기준 조회수"><input inputMode="numeric" value={f.bonus_views.toLocaleString("ko-KR")} onChange={num("bonus_views")} className={inputCls} /></Field>
           <Field label="보너스 금액 (원)"><input inputMode="numeric" value={f.bonus_krw.toLocaleString("ko-KR")} onChange={num("bonus_krw")} className={inputCls} /></Field>
+          <Field label="추가 구간 (조회수마다)" hint="0이면 구간 없음. 예: 100,000"><input inputMode="numeric" value={(f.bonus_step_views ?? 0).toLocaleString("ko-KR")} onChange={num("bonus_step_views")} className={inputCls} /></Field>
+          <Field label="구간당 추가 금액 (원)" hint="예: 50,000"><input inputMode="numeric" value={(f.bonus_step_krw ?? 0).toLocaleString("ko-KR")} onChange={num("bonus_step_krw")} className={inputCls} /></Field>
+          <Field label="보너스 총액 상한 (원)" hint="0이면 상한 없음 — 영상이 크게 터지면 그만큼 나갑니다"><input inputMode="numeric" value={(f.bonus_total_cap_krw ?? 0).toLocaleString("ko-KR")} onChange={num("bonus_total_cap_krw")} className={inputCls} /></Field>
           <Field label="보너스 비딩 상한 (원)"><input inputMode="numeric" value={f.max_bonus_krw.toLocaleString("ko-KR")} onChange={num("max_bonus_krw")} className={inputCls} /></Field>
         </div>
         <div className="mt-2 flex flex-col gap-1.5 text-xs">
