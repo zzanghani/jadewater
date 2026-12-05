@@ -9,3 +9,10 @@ alter table public.seeding_settings add column if not exists max_followers int n
 alter table public.seeding_settings add column if not exists prefer_kr_residents boolean not null default false;
 -- 작업기가 소개글·게시글에서 찾은 근거. 예: "유학생 · 留学", "한국 거주 · ソウル在住". 없으면 null.
 alter table public.seeding_candidates add column if not exists resident_hint text;
+
+-- 구간 보너스: 기준 조회수(bonus_views)를 넘으면 bonus_krw, 그 뒤 bonus_step_views 마다 bonus_step_krw 추가.
+-- 예: 10만 회 10만 원, 이후 10만 회마다 5만 원 → 20만 회 15만 원, 30만 회 20만 원.
+-- bonus_step_views = 0 이면 구간 없음. bonus_total_cap_krw = 0 이면 총액 상한 없음.
+alter table public.seeding_settings add column if not exists bonus_step_views int not null default 0;
+alter table public.seeding_settings add column if not exists bonus_step_krw int not null default 0;
+alter table public.seeding_settings add column if not exists bonus_total_cap_krw int not null default 0;
