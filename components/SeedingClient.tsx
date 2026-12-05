@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
-import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
+import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, COUNTRY_CHOICE_KEYS, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
 import { upcomingHolidays } from "@/lib/seedingHolidays";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTarget, SeedingTerms } from "@/lib/types";
 
@@ -164,7 +164,7 @@ function Head({ c }: { c: SeedingCandidate }) {
           </a>
           {c.display_name && c.platform !== "xiaohongshu" && <span className="truncate text-xs font-normal text-muted">{c.display_name}</span>}
         </div>
-        {c.resident_hint && <div className="mt-0.5"><span className="rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand-dark">🇰🇷 {c.resident_hint}</span></div>}
+        {c.resident_hint && <div className="mt-0.5"><span className="rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand-dark">{c.resident_hint.startsWith("지역") ? "📍" : "🇰🇷"} {c.resident_hint}</span></div>}
         <div className="mt-0.5 text-xs text-muted">
           팔로워 {fmtNum(c.followers)} · {c.platform === "xiaohongshu" ? "노트 평균" : "영상 평균"} {fmtNum(c.avg_reel_views)}회{c.max_reel_views ? ` (최고 ${fmtNum(c.max_reel_views)})` : ""} · {LANG_NAME[c.language ?? ""] ?? c.language ?? "언어 ?"}
         </div>
@@ -485,7 +485,7 @@ function ProgressList({ storeId, rows, finished, targets, settings, onChanged, p
   );
 }
 
-const COUNTRY_CHOICES = TARGET_COUNTRIES.map((c) => [c, COUNTRY[c]] as const);
+const COUNTRY_CHOICES = COUNTRY_CHOICE_KEYS.map((c) => [c, COUNTRY[c]] as const);
 
 function PlanRow({ label, date, today }: { label: string; date: string; today: string }) {
   const u = urgency(date, today);
@@ -639,6 +639,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
   const [f, setF] = useState<SettingsInput>({ ...initial });
   const [hashtags, setHashtags] = useState(initial.search_hashtags.join(", "));
   const [locations, setLocations] = useState(initial.search_locations.join(", "));
+  const [localKw, setLocalKw] = useState((initial.local_keywords ?? []).join(", "));
   const [ttTags, setTtTags] = useState(initial.tiktok_hashtags.join(", "));
   const [xhsKw, setXhsKw] = useState(initial.xhs_keywords.join(", "));
   const togglePlatform = (p: (typeof PLATFORM_KEYS)[number]) => setF((s) => ({ ...s, platforms: s.platforms.includes(p) ? s.platforms.filter((x) => x !== p) : [...s.platforms, p] }));
@@ -652,6 +653,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
         ...f,
         search_hashtags: hashtags.split(/[,\s]+/).filter(Boolean),
         search_locations: locations.split(",").map((s) => s.trim()).filter(Boolean),
+        local_keywords: localKw.split(/[,\s]+/).filter(Boolean),
         tiktok_hashtags: ttTags.split(/[,\s]+/).filter(Boolean),
         xhs_keywords: xhsKw.split(",").map((s) => s.trim()).filter(Boolean),
       });
@@ -694,6 +696,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
           ))}
         </div>
         <div className="mt-2 grid gap-2">
+          <Field label="지역 키워드 (국내 지역 계정만 찾을 때)" hint="쉼표로 구분. 예: 하남, 미사, 강동, 구리, 다산. 소개글·게시글에 이 단어가 있는 계정만 후보로 올려요. 비워두면 지역 조건 없이 찾습니다(해외 대상 매장). 쓰려면 위 국가에서 한국을 켜세요."><input value={localKw} onChange={(e) => setLocalKw(e.target.value)} className={inputCls} /></Field>
           {f.platforms.includes("instagram") && <Field label="인스타 검색 해시태그" hint="쉼표로 구분. 예: seoulfood, 성수맛집, koreatravel"><input value={hashtags} onChange={(e) => setHashtags(e.target.value)} className={inputCls} /></Field>}
           {f.platforms.includes("instagram") && <Field label="인스타 위치 태그" hint="인스타 위치 이름. 예: Seongsu-dong, 성수동"><input value={locations} onChange={(e) => setLocations(e.target.value)} className={inputCls} /></Field>}
           {f.platforms.includes("tiktok") && <Field label="틱톡 검색 해시태그" hint="예: seoulfood, koreatrip, 서울맛집"><input value={ttTags} onChange={(e) => setTtTags(e.target.value)} className={inputCls} /></Field>}
