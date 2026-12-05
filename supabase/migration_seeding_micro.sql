@@ -16,3 +16,11 @@ alter table public.seeding_candidates add column if not exists resident_hint tex
 alter table public.seeding_settings add column if not exists bonus_step_views int not null default 0;
 alter table public.seeding_settings add column if not exists bonus_step_krw int not null default 0;
 alter table public.seeding_settings add column if not exists bonus_total_cap_krw int not null default 0;
+
+-- 발송 전 확인: DM 승인(dm_approved) 뒤 앱이 초안을 만들어 저장하고, 지점장이 글을 확인해 '진행'을 눌러야
+-- (dm_confirmed_at) 작업기가 그 글 그대로 보낸다. 'DM 전 승인'이 꺼진 매장은 확인 없이 나간다.
+alter table public.seeding_candidates add column if not exists dm_draft text;
+alter table public.seeding_candidates add column if not exists dm_draft_ko text;
+alter table public.seeding_candidates add column if not exists dm_draft_at timestamptz;
+alter table public.seeding_candidates add column if not exists dm_confirmed_at timestamptz;
+alter table public.seeding_candidates add column if not exists dm_confirmed_by uuid;

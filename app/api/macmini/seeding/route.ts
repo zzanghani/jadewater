@@ -96,7 +96,9 @@ export async function GET(request: Request) {
       store_name: storeName.get(s.store_id) ?? "매장",
       settings: s,
       dm_remaining_today: Math.max(0, s.daily_dm_cap - (sentCount.get(s.store_id) ?? 0)),
-      to_dm: mine.filter((c) => c.status === "dm_approved").map(slim),
+      // 'DM 전 승인'이 켜진 매장은 지점장이 초안을 확인하고 '진행'을 누른 후보만 보낸다.
+      to_dm: mine.filter((c) => c.status === "dm_approved" && (!s.require_dm_approval || (c.dm_confirmed_at && c.dm_draft))).map(slim),
+      awaiting_confirm: mine.filter((c) => c.status === "dm_approved" && s.require_dm_approval && !(c.dm_confirmed_at && c.dm_draft)).length,
       to_check: mine.filter((c) => ["dm_sent", "negotiating", "agreed"].includes(c.status)).map(slim),
       to_notice: needNotice.map(slim),
       to_followup: toFollowup.map(slim),
@@ -228,6 +230,11 @@ export async function POST(request: Request) {
       const purpose = wantFollowup
         ? "upload_followup"
         : ctx.c.status === "approved" ? "approved_confirm" : ctx.c.status === "declined" ? "declined_notice" : ctx.history.length === 0 ? "first_dm" : "reply";
+      // 지점장이 확인한 첫 DM 초안이 있으면 새로 쓰지 않고 그 글 그대로 돌려준다.
+      if (purpose === "first_dm" && ctx.c.dm_draft && (ctx.c.dm_confirmed_at || !ctx.s.require_dm_approval)) {
+        return NextResponse.json({ ok: true, text: ctx.c.dm_draft, text_ko: ctx.c.dm_draft_ko ?? "", lang: ctx.c.language ?? langForCountry(ctx.c.country), purpose, confirmed: true });
+      }
+      if (purpose === "first_dm" && ctx.s.require_dm_approval) return NextResponse.json({ error: "발송 전 확인(진행)이 아직 안 됐어요" }, { status: 409 });
       let followup: { days_since_visit: number; upload_by: string | null } | null = null;
       if (wantFollowup) {
         const visited = new Date((ctx.c.visited_at ?? ctx.c.visit_at ?? new Date().toISOString())).getTime();

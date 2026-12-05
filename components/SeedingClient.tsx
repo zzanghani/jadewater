@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { assignTarget, createTarget, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
+import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
 import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
 import { upcomingHolidays } from "@/lib/seedingHolidays";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTarget, SeedingTerms } from "@/lib/types";
@@ -66,12 +66,13 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
   const c = data?.candidates ?? [];
   const toDecide = c.filter((x) => x.status === "scheduled");
   const found = c.filter((x) => x.status === "found");
+  const toConfirm = c.filter((x) => x.status === "dm_approved");
   const inProgress = c.filter((x) => ["dm_approved", "dm_sent", "negotiating", "agreed", "approved"].includes(x.status));
   const finished = c.filter((x) => ["done", "declined", "rejected", "no_reply", "failed"].includes(x.status));
 
   const tabs: { key: Tab; label: string; badge?: number }[] = [
     { key: "decide", label: "결정 대기", badge: toDecide.length },
-    { key: "candidates", label: "후보", badge: found.length },
+    { key: "candidates", label: "후보", badge: found.length + toConfirm.filter((x) => !x.dm_confirmed_at).length },
     { key: "progress", label: "진행 중", badge: inProgress.length },
     { key: "plan", label: "일정 역산", badge: data?.targets.filter((t) => t.status === "active").length || undefined },
     { key: "settings", label: "조건 설정" },
@@ -119,7 +120,10 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
       ) : tab === "decide" ? (
         <DecideList storeId={storeId} rows={toDecide} targets={data.targets} onChanged={reload} pending={pending} start={start} />
       ) : tab === "candidates" ? (
-        <FoundList storeId={storeId} rows={found} requireApproval={data.settings.require_dm_approval} onChanged={reload} pending={pending} start={start} />
+        <div className="flex flex-col gap-4">
+          {toConfirm.length > 0 && data.settings.require_dm_approval && <ConfirmList storeId={storeId} rows={toConfirm} onChanged={reload} pending={pending} start={start} />}
+          <FoundList storeId={storeId} rows={found} requireApproval={data.settings.require_dm_approval} onChanged={reload} pending={pending} start={start} />
+        </div>
       ) : (
         <ProgressList storeId={storeId} rows={inProgress} finished={finished} targets={data.targets} settings={data.settings} onChanged={reload} pending={pending} start={start} />
       )}
@@ -274,6 +278,72 @@ function DecideList({ storeId, rows, targets, onChanged, pending, start }: { sto
         </div>
       ))}
     </div>
+  );
+}
+
+// 발송 전 확인 — DM 승인한 후보의 첫 DM 초안을 보여주고, '진행'을 눌러야 작업기가 그 글 그대로 보낸다.
+function ConfirmList({ storeId, rows, onChanged, pending, start }: { storeId: string; rows: SeedingCandidate[]; onChanged: () => Promise<void>; pending: boolean; start: (fn: () => Promise<void>) => void }) {
+  const [asked, setAsked] = useState<string[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<Record<string, string>>({});
+  const next = rows.find((r) => !r.dm_draft && !asked.includes(r.id))?.id ?? null;
+  // 초안이 없는 후보는 한 번에 하나씩 차례로 만든다(끝나면 다음 사람).
+  useEffect(() => {
+    if (!next || busy) return;
+    (async () => {
+      setAsked((a) => [...a, next]);
+      setBusy(next);
+      const r = await prepareDmDraft(storeId, next);
+      if (!r.ok) setErr((e) => ({ ...e, [next]: r.error }));
+      await onChanged();
+      setBusy(null);
+    })();
+  }, [next, busy, storeId, onChanged]);
+  const rewrite = (id: string) => start(async () => { setBusy(id); setErr((e) => ({ ...e, [id]: "" })); const r = await prepareDmDraft(storeId, id, true); if (!r.ok) setErr((e) => ({ ...e, [id]: r.error })); setBusy(null); await onChanged(); });
+  const waiting = rows.filter((r) => r.dm_draft && !r.dm_confirmed_at);
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold">발송 전 확인 <span className="text-xs font-normal text-muted">{rows.length}명</span></h3>
+        {waiting.length > 1 && (
+          <button type="button" disabled={pending} onClick={() => start(async () => { await confirmDm(storeId, waiting.map((r) => r.id)); await onChanged(); })} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">
+            전부 진행 ({waiting.length})
+          </button>
+        )}
+      </div>
+      <p className="text-[11px] text-muted">아래 글이 그대로 나갑니다. 상대에게는 원문만 가고, 한국어는 확인용 번역이에요. <b>진행</b>을 눌러야 작업기가 보냅니다.</p>
+      {rows.map((c) => (
+        <div key={c.id} className={`rounded-2xl border bg-card p-3 ${c.dm_confirmed_at ? "border-green-300" : "border-brand"}`}>
+          <Head c={c} />
+          {!c.dm_draft ? (
+            <p className="mt-2 rounded-xl bg-muted/30 px-3 py-3 text-xs text-muted">{err[c.id] ? err[c.id] : busy === c.id ? "초안 만드는 중…" : "초안 대기 중…"}{err[c.id] && <button type="button" className="ml-2 text-brand underline" onClick={() => rewrite(c.id)}>다시 쓰기</button>}</p>
+          ) : (
+            <>
+              <div className="mt-2 whitespace-pre-wrap rounded-xl bg-muted/30 px-3 py-2 text-xs leading-relaxed">{c.dm_draft}</div>
+              {c.dm_draft_ko && (
+                <div className="mt-1.5 rounded-xl border border-dashed border-border px-3 py-2">
+                  <div className="text-[10px] font-semibold text-muted">한국어 번역 (확인용)</div>
+                  <div className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed">{c.dm_draft_ko}</div>
+                </div>
+              )}
+              {err[c.id] && <p className="mt-1 text-[11px] text-red-600">{err[c.id]}</p>}
+              {c.dm_confirmed_at ? (
+                <div className="mt-2 flex items-center justify-between rounded-xl bg-green-50 px-3 py-2 text-xs text-green-800">
+                  <span>진행 확인됨 · 작업기가 다음 실행 때 보냅니다</span>
+                  <button type="button" disabled={pending} className="underline" onClick={() => start(async () => { await cancelDm(storeId, c.id, "hold"); await onChanged(); })}>발송 멈춤</button>
+                </div>
+              ) : (
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  <button type="button" disabled={pending} onClick={() => start(async () => { await cancelDm(storeId, c.id, "back"); await onChanged(); })} className="h-10 rounded-xl border border-border text-xs font-semibold disabled:opacity-40">취소</button>
+                  <button type="button" disabled={pending || busy === c.id} onClick={() => rewrite(c.id)} className="h-10 rounded-xl border border-border text-xs font-semibold disabled:opacity-40">{busy === c.id ? "쓰는 중…" : "다시 쓰기"}</button>
+                  <button type="button" disabled={pending} onClick={() => start(async () => { await confirmDm(storeId, [c.id]); await onChanged(); })} className="h-10 rounded-xl bg-brand text-xs font-semibold text-white disabled:opacity-40">진행</button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -614,7 +684,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
           <Field label="팔로워 최대" hint="0이면 상한 없음. 식사권만으로 오는 건 보통 1만 이하"><input inputMode="numeric" value={(f.max_followers ?? 0).toLocaleString("ko-KR")} onChange={num("max_followers")} className={inputCls} /></Field>
           <Field label="릴스 평균 조회수 최소"><input inputMode="numeric" value={f.min_reel_views.toLocaleString("ko-KR")} onChange={num("min_reel_views")} className={inputCls} /></Field>
         </div>
-        <label className="mt-2 flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!f.prefer_kr_residents} onChange={(e) => setF((s) => ({ ...s, prefer_kr_residents: e.target.checked }))} /><span>한국에 사는 외국인(교환학생·유학생·거주자) 우선<span className="block text-[10px] text-muted">소개글에 '유학·교환학생·한국 거주' 같은 말이 있으면 표시하고 위로 올려요. 소개글에 안 적은 사람은 못 알아봅니다.</span></span></label>
+        <label className="mt-2 flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!f.prefer_kr_residents} onChange={(e) => setF((s) => ({ ...s, prefer_kr_residents: e.target.checked }))} /><span>한국에 사는 외국인(교환학생·유학생·거주자) 우선<span className="block text-[10px] text-muted">소개글에 “유학·교환학생·한국 거주” 같은 말이 있으면 표시하고 위로 올려요. 소개글에 안 적은 사람은 못 알아봅니다.</span></span></label>
         <div className="mt-2 text-xs font-medium">국가 (DM 언어는 국가에 맞춰 자동)</div>
         <div className="mt-1 flex flex-wrap gap-1.5">
           {COUNTRY_CHOICES.map(([code, info]) => (
