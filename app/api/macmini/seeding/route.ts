@@ -274,7 +274,10 @@ export async function POST(request: Request) {
       if (!apiKey) return NextResponse.json({ error: "ANTHROPIC_API_KEY 없음" }, { status: 500 });
       const ctx = await loadCtx(supabase, String(body.candidate_id ?? ""));
       if (!ctx) return NextResponse.json({ error: "candidate not found" }, { status: 404 });
-      const incoming = Array.isArray(body.messages) ? (body.messages as { text: string; at?: string }[]) : [];
+      // 이미 기록된 글(우리가 보낸 글 포함)은 새 답장으로 치지 않는다 — 작업기가 좌우를 잘못 읽어도 스스로에게 답하지 않게.
+      const norm = (t: string) => t.replace(/\s+/g, "").slice(0, 200);
+      const known = new Set(ctx.history.map((m) => norm(m.text)));
+      const incoming = (Array.isArray(body.messages) ? (body.messages as { text: string; at?: string }[]) : []).filter((m) => typeof m.text === "string" && m.text.trim() && !known.has(norm(m.text)));
       if (incoming.length === 0) return NextResponse.json({ ok: true, reply: null });
       const now = new Date().toISOString();
       const d = await draftSeedingMessage(
