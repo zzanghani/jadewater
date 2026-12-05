@@ -857,6 +857,10 @@ export type SeedingSettings = {
   store_id: string
   enabled: boolean
   min_followers: number
+  // 팔로워 상한. 0 = 상한 없음
+  max_followers: number
+  // 한국 거주 외국인(교환학생·유학생) 우선
+  prefer_kr_residents: boolean
   min_reel_views: number
   countries: string[]
   search_hashtags: string[]
@@ -925,6 +929,8 @@ export type SeedingCandidate = {
   max_reel_views: number | null
   recent_reels: SeedingReel[] | null
   bio: string | null
+  // 한국 거주·유학생으로 보이는 근거(작업기가 소개글에서 찾음)
+  resident_hint: string | null
   score: number | null
   status: SeedingCandidateStatus
   proposed_terms: SeedingTerms | null
