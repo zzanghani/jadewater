@@ -60,7 +60,7 @@ export async function GET(request: Request) {
   const ids = (settings ?? []).map((s) => s.store_id);
   if (ids.length === 0) return NextResponse.json({ stores: [] });
 
-  const [{ data: work }, { data: sentToday }, { data: targets }] = await Promise.all([
+  const [{ data: work }, { data: sentToday }, { data: targets }, { data: everyone }] = await Promise.all([
     supabase
       .from("seeding_candidates")
       .select("*")
@@ -69,7 +69,16 @@ export async function GET(request: Request) {
       .order("updated_at"),
     supabase.from("seeding_candidates").select("store_id").in("store_id", ids).gte("dm_sent_at", todayStartIso()),
     supabase.from("seeding_targets").select("*").in("store_id", ids).eq("status", "active"),
+    // 전 매장의 후보 아이디 — 작업기가 이미 아는 사람을 다시 열어보지 않고(검색 절약), 한 사람이 여러 매장에서 연락받지 않게 한다.
+    supabase.from("seeding_candidates").select("store_id, platform, ig_handle, status, resident_hint").limit(5000),
   ]);
+  // seed = '비슷한 계정' 꼬리 물기의 출발점으로 쓸 만한 사람(연락했거나, 소개글에 한국 거주·유학 근거가 있는 후보)
+  const knownHandles = (everyone ?? []).map((c) => ({
+    store_id: c.store_id,
+    platform: c.platform,
+    handle: c.ig_handle,
+    seed: ["dm_sent", "negotiating", "agreed", "scheduled", "approved", "done"].includes(c.status) || (["found", "dm_approved"].includes(c.status) && !!c.resident_hint && !c.resident_hint.includes("게시글")),
+  }));
   const targetById = new Map((targets ?? []).map((t) => [t.id, t]));
   const sentCount = new Map<string, number>();
   for (const r of sentToday ?? []) sentCount.set(r.store_id, (sentCount.get(r.store_id) ?? 0) + 1);
@@ -102,6 +111,7 @@ export async function GET(request: Request) {
       to_check: mine.filter((c) => ["dm_sent", "negotiating", "agreed"].includes(c.status)).map(slim),
       to_notice: needNotice.map(slim),
       to_followup: toFollowup.map(slim),
+      known_handles: knownHandles,
     };
   });
   return NextResponse.json({ stores: out });
