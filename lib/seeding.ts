@@ -70,6 +70,8 @@ export const PLATFORM_KEYS = Object.keys(PLATFORM) as SeedingPlatform[];
 
 /** 시딩 대상 나라 — 대표님 결정(2026-12-03): 근거리 방한 관광객인 일본·대만·태국·중국만. 나머지는 추적도 어렵고 방한 전환이 낮다. */
 export const TARGET_COUNTRIES = ["JP", "TW", "TH", "CN"] as const;
+// 설정 화면에서 고를 수 있는 나라 — 해외 대상 4개국 + 국내(근처 지역 계정을 찾는 매장용)
+export const COUNTRY_CHOICE_KEYS = [...TARGET_COUNTRIES, "KR"] as const;
 
 export const LANG_NAME: Record<string, string> = {
   ko: "한국어", ja: "일본어", en: "영어", zh: "중국어(간체)", "zh-TW": "중국어(번체)", "zh-HK": "광둥어/번체",
@@ -209,6 +211,7 @@ async function draftOnce(input: DraftInput, apiKey: string, fixNote: string): Pr
   const { settings: s, candidate: c } = input;
   const lang = c.language || PLATFORM[c.platform]?.defaultLang || langForCountry(c.country);
   const pf = PLATFORM[c.platform]?.label ?? c.platform;
+  const ko = lang.startsWith("ko");
   const secondary = s.offer_secondary_use
     ? `요청 — 게시 후 ${s.secondary_use_months}개월 동안 ${SCOPE_LABEL[s.secondary_use_scope]}${s.secondary_use_credit ? ", 재사용 시 원작자 아이디 표기" : ""}. 상대가 광고 사용을 거부하면 'SNS 재게시만'으로 물러나고, 그것도 거부하면 2차 가공 없이 진행 가능(그때 terms.secondary_use=false).`
     : "요청 안 함";
@@ -229,18 +232,18 @@ ${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
 [상대]
 - 플랫폼: ${pf} · 아이디: ${c.ig_handle}${c.display_name ? ` (${c.display_name})` : ""}
 - 국가 추정: ${c.country ?? "?"} · 팔로워 ${c.followers ?? "?"} · 최근 릴스 평균 조회수 ${c.avg_reel_views ?? "?"}
-- 상대 소개글(우리가 아는 전부): ${c.bio ? JSON.stringify(c.bio.slice(0, 400)) : "(없음)"}${c.resident_hint ? `\n- 한국 거주·유학 근거: ${c.resident_hint}` : ""}
-- 반드시 이 언어로 써: ${LANG_NAME[lang] ?? lang} (${lang}). 번역투가 아닌 현지 인플루언서에게 보내는 자연스러운 DM 톤. 이모지는 1~2개까지.
+- 상대 소개글(우리가 아는 전부): ${c.bio ? JSON.stringify(c.bio.slice(0, 400)) : "(없음)"}${c.resident_hint ? `\n- ${ko ? "지역 근거" : "한국 거주·유학 근거"}: ${c.resident_hint}` : ""}
+- 반드시 이 언어로 써: ${LANG_NAME[lang] ?? lang} (${lang}). ${ko ? "매장 담당자가 근처에 사는 분께 보내는 정중하고 담백한 존댓말 DM. 광고 문구 같은 과장·느낌표 남발 금지." : "번역투가 아닌 현지 인플루언서에게 보내는 자연스러운 DM 톤."} 이모지는 1~2개까지.
 
 [작성 규칙 — 반드시 지켜]
-1. reply는 지정한 언어 하나로만 쓴다. 한글·스페인어 등 다른 언어 단어를 한 글자도 섞지 않는다(번체 중국어에 간체 글자도 금지). 매장 이름은 로마자 "Jade & Water"로 쓰고 지점명·역 이름만 그 언어로 옮긴다.
-2. 상대에 대해 지어내지 않는다. 우리는 상대의 영상을 보지 않았다 — 영상 내용·분위기를 본 것처럼 칭찬하지 말고, 이름·직업·가족·성별도 위 소개글에 적혀 있지 않으면 쓰지 않는다. 호칭은 아이디나 소개글에 적힌 이름만. 연락한 이유는 "한국의 맛집·일상을 소개하는 계정이라서" 정도로, 소개글에서 확인되는 것만 말한다.
+1. ${ko ? `reply는 한국어로만 쓴다. 매장 이름은 "${input.storeName}" 그대로 쓴다.` : `reply는 지정한 언어 하나로만 쓴다. 한글·스페인어 등 다른 언어 단어를 한 글자도 섞지 않는다(번체 중국어에 간체 글자도 금지). 매장 이름은 로마자 "Jade & Water"로 쓰고 지점명·역 이름만 그 언어로 옮긴다.`}
+2. 상대에 대해 지어내지 않는다. 우리는 상대의 영상을 보지 않았다 — 영상 내용·분위기를 본 것처럼 칭찬하지 말고, 이름·직업·가족·성별도 위 소개글에 적혀 있지 않으면 쓰지 않는다. 호칭은 아이디나 소개글에 적힌 이름만. 연락한 이유는 ${ko ? `"매장 근처 지역의 일상·맛집을 올리시는 계정이라서"` : `"한국의 맛집·일상을 소개하는 계정이라서"`} 정도로, 소개글에서 확인되는 것만 말한다${ko ? "(소개글에 '맘'·'육아'가 적혀 있지 않으면 아이·가족 이야기를 꺼내지 않는다)" : ""}.
 3. 읽기 쉽게 줄을 나눈다: 인사·소개 1~2문장 → 빈 줄 → 제안 항목을 한 줄에 하나씩 → 빈 줄 → 마무리 질문 한 문장. 한 덩어리 문단 금지. 첫 DM은 600자 안쪽.
-4. 금액은 원화 숫자를 정확히 쓰고, 외화 환산은 "약"을 붙여 한 번만. 매장 소개에 없는 메뉴·혜택·수상 내역은 쓰지 않는다. "서울에서 가장" 같은 최상급 자랑은 옮기지 말고 사실(수상·방송·메뉴·위치)만 쓴다.
-5. 첫 DM의 마무리에는 매장 소개에 적힌 방문 가능 조건(요일·시간대·동반 인원)을 함께 알려주고 가능한 날짜를 묻는다.
+4. 금액은 원화 숫자를 정확히 쓰고, ${ko ? "외화 환산은 쓰지 않는다." : `외화 환산은 "약"을 붙여 한 번만.`} 매장 소개에 없는 메뉴·혜택·수상 내역은 쓰지 않는다. "서울에서 가장" 같은 최상급 자랑은 옮기지 말고 사실(수상·방송·메뉴·위치)만 쓴다.
+5. 첫 DM의 마무리에는 매장 소개에 적힌 방문 가능 조건(요일·시간대·동반 인원)을 함께 알려주고 가능한 날짜를 묻는다.${ko ? `\n6. 국내 계정은 식사권을 받고 올리는 글에 '광고' 또는 '협찬' 표기가 법으로 의무다. 첫 DM의 제안 항목에 "게시물에 광고·협찬 표기 부탁드립니다"를 한 줄로 넣고, 상대가 표기를 거부하면 진행하지 않는다(stage no_deal).` : ""}
 
 [우리 제안 (기본)]
-- 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원 (외화로 쓸 땐 대략 환산해 함께 표기)
+- 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원${ko ? "" : " (외화로 쓸 땐 대략 환산해 함께 표기)"}
 - 릴스 공동 게시자(collab) 태그: ${base.collab ? "요청" : "요청 안 함"}
 - 2차 가공(우리가 콘텐츠를 재사용하는 허락): ${secondary}
 - 조회수 보너스(게시 후 30일 조회수 기준): ${bonusLabel(base)}${base.bonus_step_views ? ". 구간 추가분(몇 회마다 얼마)과 총액 상한은 고정이라 협상에서 바꾸지 마. 첫 DM에서는 이 세 숫자(기준 조회수와 금액, 이후 구간당 추가 금액, 총액 상한)를 빠짐없이 한 줄로 정확히 쓴다" : ""}

@@ -867,6 +867,8 @@ export type SeedingSettings = {
   prefer_kr_residents: boolean
   min_reel_views: number
   countries: string[]
+  // 국내 지역 대상: 소개글·게시글에 이 단어가 있는 계정만. 비어 있으면 조건 없음
+  local_keywords: string[]
   search_hashtags: string[]
   search_locations: string[]
   offer_meal_krw: number
