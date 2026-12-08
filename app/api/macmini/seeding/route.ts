@@ -179,7 +179,44 @@ export async function POST(request: Request) {
     case "export": {
       const storeId = String(body.store_id ?? "");
       const { data } = await supabase.from("seeding_candidates").select("*").eq("store_id", storeId).limit(2000);
-      return NextResponse.json({ candidates: data ?? [] });
+      const ids = (data ?? []).map((c) => c.id);
+      const { data: msgs } = ids.length ? await supabase.from("seeding_messages").select("*").in("candidate_id", ids).order("sent_at").limit(5000) : { data: [] };
+      return NextResponse.json({ candidates: data ?? [], messages: msgs ?? [] });
+    }
+
+    // 환경 이전용: export 로 받은 후보·대화를 이 환경의 매장(store_id)으로 넣는다. 이미 있는 아이디는 건드리지 않는다.
+    case "import": {
+      const storeId = String(body.store_id ?? "");
+      const { data: s } = await supabase.from("seeding_settings").select("store_id").eq("store_id", storeId).maybeSingle();
+      if (!s) return NextResponse.json({ error: "settings not found" }, { status: 404 });
+      const rows = Array.isArray(body.candidates) ? (body.candidates as SeedingCandidate[]) : [];
+      const msgs = Array.isArray(body.messages) ? (body.messages as { candidate_id: string; direction: string; source: string; text: string; lang: string | null; translated_ko: string | null; sent_at: string }[]) : [];
+      let inserted = 0;
+      let skipped = 0;
+      let messages = 0;
+      for (const c of rows) {
+        const { data: existing } = await supabase.from("seeding_candidates").select("id").eq("store_id", storeId).eq("platform", c.platform).eq("ig_handle", c.ig_handle).maybeSingle();
+        if (existing) {
+          skipped++;
+          continue;
+        }
+        // 다른 환경의 사용자·목표 아이디는 여기 없으므로 비운다.
+        const { id: oldId, ...rest } = c;
+        const { data: created, error } = await supabase
+          .from("seeding_candidates")
+          .insert({ ...rest, store_id: storeId, decided_by: null, dm_confirmed_by: null, target_id: null })
+          .select("id")
+          .single();
+        if (error || !created) return NextResponse.json({ error: error?.message ?? "insert failed", at: c.ig_handle, inserted }, { status: 500 });
+        inserted++;
+        const mine = msgs.filter((m) => m.candidate_id === oldId);
+        if (mine.length) {
+          const { error: me } = await supabase.from("seeding_messages").insert(mine.map((m) => ({ candidate_id: created.id, direction: m.direction as "in" | "out", source: m.source as "ai", text: m.text, lang: m.lang, translated_ko: m.translated_ko, sent_at: m.sent_at })));
+          if (me) return NextResponse.json({ error: me.message, at: c.ig_handle, inserted }, { status: 500 });
+          messages += mine.length;
+        }
+      }
+      return NextResponse.json({ ok: true, inserted, skipped, messages });
     }
 
     // 검색 결과 보고. 이미 있는 아이디는 수치만 갱신(상태는 그대로).
