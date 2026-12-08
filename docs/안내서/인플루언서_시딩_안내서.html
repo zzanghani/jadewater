@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>인플루언서 시딩 안내서</title>
+<style>
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "Apple SD Gothic Neo", "AppleSDGothicNeo", sans-serif; color: #1f2623; font-size: 10.6pt; line-height: 1.6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { width: 210mm; height: 297mm; padding: 17mm 16mm 16mm; position: relative; page-break-after: always; overflow: hidden; }
+.page:last-child { page-break-after: auto; }
+.foot { position: absolute; left: 16mm; right: 16mm; bottom: 10mm; border-top: 1px solid #e3e8e4; padding-top: 6px; display: flex; justify-content: space-between; font-size: 8pt; color: #8a938e; }
+.cover { background: #2f5d46; color: #fff; padding: 20mm 16mm; }
+.cover .brand { letter-spacing: .28em; font-size: 9.5pt; font-weight: 700; color: #a9d3ba; }
+.cover h1 { font-size: 36pt; line-height: 1.2; margin: 34mm 0 8mm; font-weight: 800; letter-spacing: -.01em; }
+.cover .sub { font-size: 13.5pt; color: #dcebe2; max-width: 150mm; }
+.cover .chips { margin-top: 10mm; display: flex; gap: 8px; flex-wrap: wrap; }
+.cover .chip { border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: 5px 14px; font-size: 9.5pt; color: #e9f3ed; }
+.cover .date { position: absolute; left: 16mm; bottom: 20mm; font-size: 9.5pt; color: #a9d3ba; }
+.cover .date span { margin-left: 16px; }
+.eyebrow { color: #43795b; font-size: 8.6pt; font-weight: 700; letter-spacing: .14em; }
+h2 { font-size: 20pt; margin: 6px 0 10px; letter-spacing: -.01em; }
+.lead { color: #3d4642; margin: 0 0 12px; }
+.sec { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 4px; }
+.sec .no { font-size: 30pt; font-weight: 800; color: #43795b; line-height: 1; }
+.sec .t .eyebrow { display: block; margin-top: 6px; }
+.sec h2 { margin: 2px 0 8px; }
+.card { border: 1px solid #dfe6e1; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
+.card h3 { margin: 0 0 8px; font-size: 11.5pt; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; }
+.step { background: #eff5f1; border: 1px solid #d5e2d9; border-radius: 10px; padding: 9px 11px; }
+.step .k { font-size: 7.6pt; letter-spacing: .14em; color: #43795b; font-weight: 700; }
+.step b { display: block; font-size: 10.4pt; margin: 2px 0 3px; }
+.step span { font-size: 9.2pt; color: #3d4642; display: block; line-height: 1.5; }
+.step.me { background: #fbf4e6; border-color: #ecdcb9; }
+.step.me .k { color: #a8691f; }
+table { width: 100%; border-collapse: collapse; font-size: 9.8pt; }
+th { text-align: left; background: #f1f4f2; padding: 7px 9px; font-weight: 600; color: #4b5550; }
+td { padding: 8px 9px; border-bottom: 1px solid #e6ebe7; vertical-align: top; }
+.ok { color: #2f7a55; font-weight: 700; }
+.no2 { color: #b5551d; font-weight: 700; }
+ol.steps { list-style: none; padding: 0; margin: 12px 0 10px; }
+ol.steps li { display: flex; gap: 12px; margin-bottom: 9px; }
+ol.steps .n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #43795b; color: #fff; font-weight: 700; font-size: 10pt; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+ol.steps b { display: block; font-size: 11pt; }
+ol.steps p { margin: 0; color: #3d4642; }
+.note { border-left: 4px solid #43795b; background: #eff5f1; border-radius: 0 10px 10px 0; padding: 10px 14px; margin-bottom: 9px; }
+.warn { border-left: 4px solid #b8742f; background: #faf3e8; border-radius: 0 10px 10px 0; padding: 10px 14px; margin-bottom: 9px; }
+.mock { border: 1px solid #d9dfda; border-radius: 12px; overflow: hidden; margin: 6px 0 10px; font-size: 9.2pt; }
+.mock .bar { background: #eef1ef; padding: 7px 12px; color: #55605a; font-size: 8.6pt; border-bottom: 1px solid #dfe4e0; }
+.mock .body { padding: 10px 12px; }
+.tabs { display: flex; gap: 6px; margin-bottom: 9px; flex-wrap: wrap; }
+.tab { border-radius: 999px; padding: 3px 11px; background: #eef1ef; color: #59635d; font-size: 8.8pt; }
+.tab.on { background: #1f2623; color: #fff; font-weight: 600; }
+.tab i { font-style: normal; background: #c9502c; color: #fff; border-radius: 999px; padding: 0 6px; font-size: 7.6pt; margin-left: 4px; }
+.hl { background: #fdf3c4; border-radius: 4px; padding: 0 5px; }
+.btn { display: inline-block; border-radius: 9px; padding: 5px 16px; font-weight: 700; font-size: 9pt; }
+.btn.go { background: #43795b; color: #fff; }
+.btn.hold { border: 1px solid #cfd6d1; color: #3d4642; }
+.inner { border: 1px solid #e1e6e2; border-radius: 10px; padding: 9px 11px; }
+.muted { color: #7b857f; font-size: 8.6pt; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big { font-size: 15pt; font-weight: 800; color: #2f5d46; }
+ul.tight { margin: 4px 0 0; padding-left: 18px; }
+ul.tight li { margin-bottom: 3px; }
+.qa b { display: block; margin-top: 8px; }
+.qa p { margin: 1px 0 0; color: #3d4642; }
+</style></head><body>
+
+<!-- 1 표지 -->
+<section class="page cover">
+  <div class="brand">BESTMATE · 매장 운영 앱</div>
+  <h1>인플루언서 시딩<br>안내서</h1>
+  <div class="sub">인플루언서를 찾고, 제안 메시지를 보내고, 답장을 주고받는 일은 앱이 알아서 합니다. 지점장님이 하실 일만 화면 순서대로 정리했습니다.</div>
+  <div class="chips"><span class="chip">지점장용</span><span class="chip">찾기·발송·답장: 자동</span><span class="chip">방문 결정·확인: 지점장</span></div>
+  <div class="date">2026년 12월 8일<span>제이드앤워터 옥수본점 · 성수LCDC · 서울역점</span></div>
+</section>
+
+<!-- 2 한눈에 보기 -->
+<section class="page">
+  <div class="eyebrow">한눈에 보기</div>
+  <h2>시딩, 흐름은 이렇게</h2>
+  <p class="lead">초록 칸은 앱이 자동으로 하는 일, 노란 칸은 지점장님이 직접 하시는 일입니다.</p>
+
+  <div class="card">
+    <h3>① 찾아서 제안하기 — 전부 자동</h3>
+    <div class="row">
+      <div class="step"><div class="k">STEP 1</div><b>인플루언서 찾기</b><span>매일 아침 8시 20분, 조건에 맞는 계정을 찾아 후보에 올림</span></div>
+      <div class="step"><div class="k">STEP 2</div><b>제안 DM 발송</b><span>10시부터 20시까지 2시간마다, 매장 공식 계정으로 발송</span></div>
+      <div class="step"><div class="k">STEP 3</div><b>답장·조율</b><span>AI가 상대 언어로 답하고 방문 날짜·인원을 맞춤</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>② 방문부터 업로드까지 — 지점장님 확인</h3>
+    <div class="row">
+      <div class="step me"><div class="k">STEP 4 · 지점장</div><b>진행 / 보류 결정</b><span>날짜가 잡히면 「결정 대기」에 올라옴. 받을지 정함</span></div>
+      <div class="step me"><div class="k">STEP 5 · 지점장</div><b>방문 확인</b><span>손님이 다녀가면 「방문 확인」, 안 오면 「노쇼」</span></div>
+      <div class="step me"><div class="k">STEP 6 · 지점장</div><b>업로드 확인</b><span>영상이 올라오면 게시물 링크를 붙여 넣음</span></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card" style="margin:0"><h3>지점장님이 하실 일은 세 가지</h3>
+      <ul class="tight"><li><b>결정 대기</b>에 뜬 방문 제안에 진행·보류 누르기</li><li>방문 당일 응대하고 <b>방문 확인</b> 누르기</li><li>올라온 영상 <b>업로드 확인</b>하기</li></ul>
+      <p class="muted" style="margin:6px 0 0">하루 한 번, 앱을 열어 「결정 대기」 숫자만 봐 주시면 됩니다.</p></div>
+    <div class="card" style="margin:0"><h3>기본 제안 조건</h3>
+      <div class="big">식사권 7만 원 + 릴스 1편</div>
+      <p style="margin:4px 0 0">2차 가공(영상 재사용)은 <b>선택 사항</b>입니다. 허락한 분에게만 조회수 보너스가 붙습니다. 자세한 내용은 4쪽.</p></div>
+  </div>
+
+  <div class="card" style="margin-top:10px">
+    <h3>지금 상태 (12월 8일)</h3>
+    <table>
+      <tr><th style="width:34%">매장</th><th style="width:16%">시딩</th><th>대상</th></tr>
+      <tr><td>제이드앤워터 옥수본점</td><td class="ok">운영 중</td><td>한국에 사는 외국인 · 서울 여행 오는 외국인</td></tr>
+      <tr><td>제이드앤워터 성수LCDC</td><td class="ok">운영 중</td><td>한국에 사는 외국인 · 서울 여행 오는 외국인</td></tr>
+      <tr><td>제이드앤워터 서울역점</td><td class="ok">운영 중</td><td>명동·남대문·서울역을 찾는 외국인 관광객</td></tr>
+      <tr><td>제이드앤워터 스타필드하남</td><td class="no2">준비 중</td><td>하남·미사·강동·구리·다산 지역 계정, 맘 계정 (계정 준비 후 시작)</td></tr>
+      <tr><td>정다미 서울역점</td><td class="no2">나중에</td><td>한식 키워드로 따로 시작 예정</td></tr>
+    </table>
+  </div>
+  <div class="foot"><span>인플루언서 시딩 안내서</span><span>2</span></div>
+</section>
+
+<!-- 3 화면 -->
+<section class="page">
+  <div class="sec"><div class="no">01</div><div class="t"><span class="eyebrow">화면</span><h2>시딩 화면 들어가기</h2></div></div>
+  <p class="lead">앱 빠른 메뉴에서 <b>「인플루언서 시딩」</b>을 누르면 우리 매장 화면이 열립니다. 지점장 계정에서만 보입니다.</p>
+
+  <div class="mock">
+    <div class="bar">매장 운영 앱 · 인플루언서 시딩</div>
+    <div class="body">
+      <div class="tabs"><span class="tab on">결정 대기<i>1</i></span><span class="tab">후보<i>12</i></span><span class="tab">진행 중<i>5</i></span><span class="tab">일정 역산</span><span class="tab">조건 설정</span></div>
+      <div class="inner">
+        <b>@example_traveler</b> <span class="muted">🇹🇼 대만 · 팔로워 8,400 · 영상 평균 12,000회</span>
+        <div class="row" style="margin-top:6px">
+          <div><div class="muted">방문 예정</div><b>12/14(월) 오후 12:30</b> · 2명</div>
+          <div><div class="muted">합의 조건</div>식사권 70,000원 · 보너스 없음</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <table style="margin-bottom:12px">
+    <tr><th style="width:20%">탭</th><th style="width:44%">무엇이 보이나</th><th>지점장님이 할 일</th></tr>
+    <tr><td><b>결정 대기</b></td><td>방문 날짜·인원까지 맞춰진 제안</td><td><span class="hl">진행 / 보류 누르기</span> (5쪽)</td></tr>
+    <tr><td><b>후보</b></td><td>앱이 찾은 인플루언서. 곧 자동으로 DM이 나갑니다</td><td>우리 매장과 안 맞는 계정만 「제외」</td></tr>
+    <tr><td><b>진행 중</b></td><td>DM을 보냈거나 대화 중이거나 방문이 잡힌 사람</td><td><span class="hl">방문 확인 · 업로드 확인</span> (6쪽)</td></tr>
+    <tr><td><b>일정 역산</b></td><td>연말·명절 같은 피크에 맞춘 시딩 일정표</td><td>참고용</td></tr>
+    <tr><td><b>조건 설정</b></td><td>찾는 조건, 제안 조건, 매장 소개</td><td>매장 소개만 최신으로 (4쪽)</td></tr>
+  </table>
+
+  <div class="note"><b>대화는 언제든 볼 수 있습니다.</b> 각 사람 카드의 「대화 보기」를 누르면 주고받은 메시지가 나옵니다. 상대에게는 상대 언어 원문만 가고, 한국어 번역은 앱에서만 보이는 확인용입니다.</div>
+  <div class="note"><b>후보에서 「제외」를 눌러도 되는 경우</b> 다른 가게·업체 홍보 계정, 학원·교육 계정, 우리 매장 분위기와 맞지 않는 계정. 제외하면 그 사람에게는 DM이 나가지 않습니다.</div>
+  <div class="warn"><b>DM은 따로 승인 없이 자동으로 나갑니다.</b> 후보에 올라온 사람은 다음 발송 시간(10·12·14·16·18·20시)에 한 번에 최대 10명씩 차례로 나갑니다. 빼고 싶은 계정은 그 전에 「제외」해 주세요.</div>
+  <div class="foot"><span>01 시딩 화면 들어가기</span><span>3</span></div>
+</section>
+
+<!-- 4 조건 -->
+<section class="page">
+  <div class="sec"><div class="no">02</div><div class="t"><span class="eyebrow">제안 조건</span><h2>무엇을 제안하고 있나</h2></div></div>
+  <p class="lead">세 매장 모두 같은 조건으로 나갑니다. 손님이 물어봤을 때 답하실 수 있도록 알아 두시면 됩니다.</p>
+
+  <div class="grid2">
+    <div class="card" style="margin:0"><h3>기본 제안 (모두에게)</h3>
+      <div class="big">식사권 7만 원</div>
+      <ul class="tight"><li>방문해서 식사하고 <b>릴스 1편</b> 업로드</li><li>공동 게시(collab)는 요청하지 않습니다</li><li>상대가 조율을 원하면 AI가 <b>최대 10만 원</b>까지만 올립니다</li></ul></div>
+    <div class="card" style="margin:0"><h3>선택 제안 (허락한 분만)</h3>
+      <div class="big">2차 가공 + 조회수 보너스</div>
+      <ul class="tight"><li>영상을 6개월간 우리 SNS·광고에 재사용 (출처 표기)</li><li>허락하면 <b>10만 회에 10만 원</b>, 이후 10만 회마다 5만 원</li><li>보너스 총액은 <b>50만 원</b>까지</li></ul></div>
+  </div>
+
+  <table style="margin:12px 0">
+    <tr><th style="width:26%">찾는 기준</th><th>내용</th></tr>
+    <tr><td>팔로워</td><td>500명 ~ 2만 명 (식사권만으로 와 주는 규모)</td></tr>
+    <tr><td>영상 평균 조회수</td><td>2,000회 이상</td></tr>
+    <tr><td>보내는 계정</td><td>각 매장 인스타 공식 계정. 상대 나라 언어로 발송</td></tr>
+    <tr><td>보내는 양</td><td>2시간마다 최대 10명, 하루 6번</td></tr>
+  </table>
+
+  <div class="sec" style="margin-top:6px"><div class="no" style="font-size:18pt">●</div><div class="t"><h2 style="font-size:14pt;margin-top:4px">매장 소개는 지점장님이 관리합니다</h2></div></div>
+  <ol class="steps">
+    <li><span class="n">1</span><div><b>「조건 설정」 탭 → 맨 아래 「매장 소개 (AI가 DM에 참고)」</b><p>AI는 여기 적힌 내용만 가지고 손님에게 안내합니다. 여기 없는 내용은 지어내지 않습니다.</p></div></li>
+    <li><span class="n">2</span><div><b>바뀌면 바로 고치기</b><p>영업시간·브레이크타임·라스트오더, 방문 가능한 요일과 시간대, 동반 가능 인원, 대표 메뉴, 휴무일.</p></div></li>
+    <li><span class="n">3</span><div><b>「저장」 누르기</b><p>다음 발송·답장부터 바로 반영됩니다.</p></div></li>
+  </ol>
+  <div class="warn"><b>「조건 설정」의 다른 칸은 건드리지 말아 주세요.</b> 식사권 금액, 보너스, 찾는 기준, 해시태그는 대표님이 세 매장을 함께 맞춰 둔 값입니다. 바꾸고 싶은 점이 있으면 대표님께 말씀해 주세요.</div>
+  <div class="foot"><span>02 무엇을 제안하고 있나</span><span>4</span></div>
+</section>
+
+<!-- 5 결정 -->
+<section class="page">
+  <div class="sec"><div class="no">03</div><div class="t"><span class="eyebrow">결정 대기</span><h2>방문 제안, 진행할지 보류할지</h2></div></div>
+  <p class="lead">상대가 제안을 받아들이고 날짜·시간·인원까지 정해지면 「결정 대기」에 올라옵니다. 여기서 지점장님이 눌러야 방문이 확정됩니다.</p>
+
+  <div class="mock">
+    <div class="bar">인플루언서 시딩 · 결정 대기</div>
+    <div class="body">
+      <b>@example_traveler</b> <span class="muted">🇹🇼 대만 · 팔로워 8,400 · 영상 평균 12,000회</span>
+      <div class="row" style="margin:7px 0">
+        <div class="inner"><div class="muted">방문 예정</div><b>12/14(월) 오후 12:30</b><div class="muted">2명</div></div>
+        <div class="inner"><div class="muted">합의 조건</div>식사권 <b>70,000원</b><br>보너스: 없음 (2차 가공 미허락)</div>
+      </div>
+      <div class="inner muted" style="margin-bottom:8px">메모(선택) — 예: 룸 배정, 시그니처 메뉴 안내</div>
+      <span class="btn hold">보류</span> &nbsp;<span class="btn go">진행</span>
+      <div class="muted" style="margin-top:6px">진행을 누르면 확정 안내 DM이, 보류를 누르면 정중한 거절 DM이 나갑니다.</div>
+    </div>
+  </div>
+
+  <ol class="steps">
+    <li><span class="n">1</span><div><b>날짜·시간·인원 확인</b><p>그 시간에 자리가 되는지, 예약·단체와 겹치지 않는지 봅니다.</p></div></li>
+    <li><span class="n">2</span><div><b>계정 한 번 보기</b><p>아이디를 누르면 그 사람 인스타가 열립니다. 「대화 보기」로 주고받은 내용도 확인할 수 있습니다.</p></div></li>
+    <li><span class="n">3</span><div><b>「진행」 또는 「보류」</b><p>진행: 상대에게 확정 안내가 가고 「진행 중」 탭으로 옮겨집니다. 보류: 정중히 거절하는 메시지가 갑니다.</p></div></li>
+    <li><span class="n">4</span><div><b>진행했다면 매장 예약에 올리기</b><p>앱이 매장 예약 장부에 자동으로 넣어 주지는 않습니다. 평소 예약 받는 방식대로 직접 올려 주세요.</p></div></li>
+  </ol>
+
+  <div class="note"><b>메모 칸</b>은 매장 기록용입니다. 상대에게는 전달되지 않으니 "룸 배정", "창가 자리"처럼 우리끼리 볼 내용을 적어 두세요.</div>
+  <div class="warn"><b>결정은 되도록 당일 안에.</b> 상대는 답을 기다리고 있습니다. 며칠 묵히면 일정이 틀어지거나 다른 가게로 갑니다.</div>
+  <div class="warn"><b>보류는 되돌릴 수 없습니다.</b> 거절 메시지가 실제로 나갑니다. 날짜만 안 맞는 경우라면 보류하지 말고 대표님께 알려 주세요.</div>
+  <div class="foot"><span>03 방문 제안, 진행할지 보류할지</span><span>5</span></div>
+</section>
+
+<!-- 6 방문·업로드 -->
+<section class="page">
+  <div class="sec"><div class="no">04</div><div class="t"><span class="eyebrow">진행 중</span><h2>방문 당일과 업로드 확인</h2></div></div>
+  <p class="lead">방문이 확정된 사람은 「진행 중」 탭에 방문 날짜와 함께 보입니다. 다녀간 뒤 두 번만 눌러 주시면 됩니다.</p>
+
+  <div class="mock">
+    <div class="bar">인플루언서 시딩 · 진행 중</div>
+    <div class="body">
+      <b>@example_traveler</b> <span class="muted">방문 12/14(월) 오후 12:30 · 2명</span>
+      <div style="margin-top:8px"><span class="btn hold">대화 보기</span> &nbsp;<span class="btn go">방문 확인</span> &nbsp;<span class="btn hold">노쇼</span> &nbsp;<span class="btn hold">업로드 확인</span> &nbsp;<span class="btn hold">대화 중단</span></div>
+    </div>
+  </div>
+
+  <ol class="steps">
+    <li><span class="n">1</span><div><b>방문 당일 — 직원들에게 미리 알리기</b><p>누가, 몇 시에, 몇 명 오는지와 식사권 금액을 공유합니다. 촬영하기 좋은 자리로 안내하고, 대표 메뉴를 권해 주세요.</p></div></li>
+    <li><span class="n">2</span><div><b>식사 후 — 「방문 확인」</b><p>다녀간 날 바로 누릅니다. 이때부터 앱이 업로드를 기다리고, 늦어지면 알아서 정중히 한 번 물어봅니다.</p></div></li>
+    <li><span class="n">3</span><div><b>오지 않았다면 — 「노쇼」</b><p>연락 없이 안 온 경우에만 누릅니다. 그 사람과의 진행이 끝납니다.</p></div></li>
+    <li><span class="n">4</span><div><b>영상이 올라오면 — 「업로드 확인」</b><p>게시물 링크를 붙여 넣고, 그때 조회수를 숫자로 적습니다(조회수는 비워도 됩니다). 매장 계정이 태그되면 알림으로 알 수 있습니다.</p></div></li>
+  </ol>
+
+  <div class="grid2">
+    <div class="card" style="margin:0"><h3>식사권은 이렇게</h3>
+      <ul class="tight"><li>합의된 금액(기본 7만 원)까지 매장이 지원</li><li>넘는 금액은 손님이 결제</li><li>동반 인원은 매장 소개에 적은 인원까지</li></ul></div>
+    <div class="card" style="margin:0"><h3>조회수 보너스는 이렇게</h3>
+      <ul class="tight"><li>2차 가공을 허락한 사람에게만 해당</li><li>업로드 확인에 적힌 조회수 기준으로 앱이 금액을 계산</li><li>매장에서 따로 약속하지 않습니다</li></ul></div>
+  </div>
+
+  <div class="warn" style="margin-top:10px"><b>현장에서 조건을 바꿔 약속하지 마세요.</b> "한 편 더 올려 주면 식사 한 번 더" 같은 약속은 앱 기록과 어긋납니다. 손님이 다른 조건을 원하면 "DM으로 다시 안내드리겠다"고 답하고 대표님께 알려 주세요.</div>
+  <div class="note"><b>「대화 중단」</b>은 상대가 무례하거나, 조건과 다른 요구를 계속할 때만 씁니다. 누르면 그 사람에게는 더 이상 메시지가 나가지 않습니다.</div>
+  <div class="foot"><span>04 방문 당일과 업로드 확인</span><span>6</span></div>
+</section>
+
+<!-- 7 주의 -->
+<section class="page">
+  <div class="sec"><div class="no">05</div><div class="t"><span class="eyebrow">주의할 점</span><h2>매장 인스타 계정과 자주 묻는 질문</h2></div></div>
+  <p class="lead">DM은 각 매장의 인스타 공식 계정으로 나갑니다. 그래서 계정 관리에서 지켜 주실 것이 있습니다.</p>
+
+  <div class="warn"><b>매장 인스타 비밀번호를 바꾸면 발송이 멈춥니다.</b> 비밀번호 변경, 2단계 인증 설정 변경, "모든 기기에서 로그아웃"을 하기 전에 대표님께 먼저 알려 주세요. 다시 로그인해야 발송이 이어집니다.</div>
+  <div class="warn"><b>인스타에서 경고가 뜨면 바로 알려 주세요.</b> "활동이 제한되었습니다", "메시지를 보낼 수 없습니다", "본인 확인이 필요합니다" 같은 안내가 매장 계정에 보이면 화면을 캡처해서 대표님께 보내 주세요.</div>
+  <div class="note"><b>시딩 대화에는 직접 답하지 않습니다.</b> 매장 계정 DM함에 시딩 대화가 보여도 AI가 이어서 답합니다. 사람이 중간에 다른 조건으로 답하면 앱 기록과 어긋납니다. 일반 손님 문의·예약 DM은 평소처럼 답하시면 됩니다.</div>
+  <div class="note"><b>잠깐 멈추고 싶을 때</b> 「조건 설정」 맨 위 「시딩 자동화 켜기」를 끄고 저장하면 우리 매장의 찾기·발송이 멈춥니다. 다시 켜면 이어집니다. 끄기 전에 대표님께 알려 주세요.</div>
+
+  <div class="card qa" style="margin-top:10px">
+    <h3>자주 묻는 질문</h3>
+    <b>Q. 후보는 많은데 「진행 중」이 잘 안 늘어요.</b>
+    <p>정상입니다. 제안을 보내도 답이 오는 비율은 높지 않고, 답이 오기까지 하루 이틀 걸립니다. 2시간마다 꾸준히 나가고 있습니다.</p>
+    <b>Q. 상대가 돈(원고료)을 달라고 하면요?</b>
+    <p>AI가 정중하게 마무리합니다. 식사권 제안만 하고 있어서 현금 보수는 드리지 않습니다.</p>
+    <b>Q. 외국어 대화를 읽을 수가 없어요.</b>
+    <p>「대화 보기」에 한국어 번역이 함께 나옵니다.</p>
+    <b>Q. 방문 날짜를 바꾸고 싶다는 연락이 오면요?</b>
+    <p>DM으로 온 요청은 AI가 다시 조율합니다. 전화나 현장에서 직접 들었다면 대표님께 알려 주세요.</p>
+    <b>Q. 손님이 약속보다 많은 인원으로 왔어요.</b>
+    <p>식사권 금액은 그대로입니다. 넘는 금액은 손님 결제로 안내해 주세요.</p>
+    <b>Q. 스타필드하남·정다미는 언제 시작하나요?</b>
+    <p>하남은 지역 계정용 검색 계정을 준비하는 대로 시작합니다. 정다미는 한식 키워드로 따로 준비합니다.</p>
+  </div>
+  <div class="foot"><span>05 매장 인스타 계정과 자주 묻는 질문</span><span>7</span></div>
+</section>
+</body></html>
