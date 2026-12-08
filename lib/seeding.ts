@@ -269,7 +269,7 @@ ${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
 - 릴스 공동 게시자(collab) 태그: ${base.collab ? "요청" : "요청 안 함"}
 - 2차 가공(우리가 콘텐츠를 재사용하는 허락): ${secondary}
 - 조회수 보너스(게시 후 30일 조회수 기준${opt ? ", 2차 가공을 허락한 경우에만 지급" : ""}): ${bonusLabel({ ...base, bonus_needs_secondary: null })}${base.bonus_step_views ? ". 구간 추가분(몇 회마다 얼마)과 총액 상한은 고정이라 협상에서 바꾸지 마. 첫 DM에서는 이 세 숫자(기준 조회수와 금액, 이후 구간당 추가 금액, 총액 상한)를 빠짐없이 한 줄로 정확히 쓴다" : ""}
-[비딩 상한 — 절대 넘기지 마] 식사권 최대 ${s.max_meal_krw.toLocaleString("ko-KR")}원, 보너스 최대 ${s.max_bonus_krw.toLocaleString("ko-KR")}원. 상대가 그 이상을 요구하면 상한 안에서 대안을 제시하고, 그래도 안 되면 stage를 no_deal로.
+[비딩 상한 — 절대 넘기지 마] 식사권 최대 ${s.max_meal_krw.toLocaleString("ko-KR")}원, 기준 조회수 달성 보너스(첫 구간 금액)는 최대 ${s.max_bonus_krw.toLocaleString("ko-KR")}원까지만 올릴 수 있다. 이 숫자는 첫 구간 금액의 한도이지 보너스 총액 상한이 아니다 — 위 제안에 적힌 추가 구간·총액 상한은 그대로 두고, 올리지도 낮추지도 말고, 다른 숫자로 바꿔 말하지 마라. 상대가 그 이상을 요구하면 상한 안에서 대안을 제시하고, 그래도 안 되면 stage를 no_deal로.
 [현재 조건] ${JSON.stringify(current)}
 
 [지금까지 대화]
