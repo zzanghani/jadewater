@@ -758,7 +758,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
           <Field label="인스타 DM 계정">
             <select value={f.sender_account} onChange={(e) => setF((s) => ({ ...s, sender_account: e.target.value as "official" | "burner" }))} className={inputCls}>
               <option value="official">매장 공식 계정</option>
-              <option value="burner">가계정</option>
+              <option value="burner">브랜드 협업 계정 (여러 매장 공용)</option>
             </select>
           </Field>
           {f.platforms.includes("tiktok") && (

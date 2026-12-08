@@ -7,3 +7,7 @@
 -- 허락한 경우에만 조회수 보너스를 준다. 허락하지 않으면 식사권만으로 진행(보너스 없음).
 -- ("식사권만 주면서 요구는 많다"는 거절을 줄이려고 기본 제안을 가볍게 한다)
 alter table public.seeding_settings add column if not exists secondary_optional boolean not null default false;
+
+-- 이 후보에게 어느 계정으로 DM을 보냈는지('official' 매장 공식 / 'burner' 브랜드 협업 계정).
+-- 매장의 DM 계정 설정을 바꿔도, 이미 시작한 대화의 답장은 처음 보낸 계정의 받은함에서 확인한다.
+alter table public.seeding_candidates add column if not exists sent_via text;

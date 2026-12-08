@@ -118,7 +118,7 @@ export async function GET(request: Request) {
 }
 
 function slim(c: SeedingCandidate) {
-  return { id: c.id, platform: c.platform, ig_handle: c.ig_handle, ig_user_id: c.ig_user_id, status: c.status, language: c.language, country: c.country, last_in_at: c.last_in_at, dm_sent_at: c.dm_sent_at };
+  return { id: c.id, platform: c.platform, ig_handle: c.ig_handle, ig_user_id: c.ig_user_id, status: c.status, language: c.language, country: c.country, last_in_at: c.last_in_at, dm_sent_at: c.dm_sent_at, sent_via: c.sent_via ?? null };
 }
 
 type FoundItem = {
@@ -274,6 +274,9 @@ export async function POST(request: Request) {
       if (ctx.c.status === "dm_approved") {
         patch.status = "dm_sent";
         patch.dm_sent_at = now;
+      }
+      if (!ctx.c.sent_via && (body.via === "official" || body.via === "burner")) {
+        patch.sent_via = body.via;
       }
       await supabase.from("seeding_candidates").update(patch).eq("id", ctx.c.id);
       return NextResponse.json({ ok: true });
