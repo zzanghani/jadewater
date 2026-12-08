@@ -86,7 +86,8 @@ export function defaultTerms(s: SeedingSettings): SeedingTerms {
   return {
     meal_krw: s.offer_meal_krw,
     collab: s.offer_collab,
-    secondary_use: s.offer_secondary_use,
+    // 선택 사항이면 상대가 고르기 전까지는 '허락 안 함'으로 둔다
+    secondary_use: s.offer_secondary_use && !optionalSecondary(s),
     secondary_use_months: s.offer_secondary_use ? s.secondary_use_months : null,
     secondary_use_scope: s.offer_secondary_use ? s.secondary_use_scope : null,
     bonus_views: s.bonus_views,
@@ -95,15 +96,19 @@ export function defaultTerms(s: SeedingSettings): SeedingTerms {
   };
 }
 
+/** 2차 가공이 선택 사항인가(허락한 사람에게만 보너스). */
+export const optionalSecondary = (s: SeedingSettings) => !!s.offer_secondary_use && !!s.secondary_optional;
+
 /** 구간 보너스 조건은 설정값 그대로 — 협상 대상이 아니다. */
 function stepTerms(s: SeedingSettings) {
   const on = (s.bonus_step_views ?? 0) > 0 && (s.bonus_step_krw ?? 0) > 0;
-  return { bonus_step_views: on ? s.bonus_step_views : null, bonus_step_krw: on ? s.bonus_step_krw : null, bonus_cap_krw: (s.bonus_total_cap_krw ?? 0) > 0 ? s.bonus_total_cap_krw : null };
+  return { bonus_step_views: on ? s.bonus_step_views : null, bonus_step_krw: on ? s.bonus_step_krw : null, bonus_cap_krw: (s.bonus_total_cap_krw ?? 0) > 0 ? s.bonus_total_cap_krw : null, bonus_needs_secondary: optionalSecondary(s) ? true : null };
 }
 
 /** 조회수에 따라 줘야 할 보너스(원). 기준 미달이면 0. */
 export function bonusFor(t: SeedingTerms | null | undefined, views: number | null | undefined): number {
   if (!t || views == null || !(t.bonus_views > 0) || views < t.bonus_views) return 0;
+  if (t.bonus_needs_secondary && !t.secondary_use) return 0; // 2차 가공을 허락하지 않았으면 보너스 없음
   let krw = t.bonus_krw || 0;
   if (t.bonus_step_views && t.bonus_step_krw) krw += Math.floor((views - t.bonus_views) / t.bonus_step_views) * t.bonus_step_krw;
   return t.bonus_cap_krw ? Math.min(krw, t.bonus_cap_krw) : krw;
@@ -115,6 +120,7 @@ export function bonusLabel(t: SeedingTerms): string {
   let out = `${n(t.bonus_views)}회 이상이면 ${n(t.bonus_krw)}원`;
   if (t.bonus_step_views && t.bonus_step_krw) out += `, 이후 ${n(t.bonus_step_views)}회마다 ${n(t.bonus_step_krw)}원 추가`;
   if (t.bonus_cap_krw) out += ` (총 ${n(t.bonus_cap_krw)}원까지)`;
+  if (t.bonus_needs_secondary) out = t.secondary_use ? `${out} — 2차 가공 허락함` : `없음 (2차 가공을 허락하면: ${out})`;
   return out;
 }
 
@@ -212,7 +218,11 @@ async function draftOnce(input: DraftInput, apiKey: string, fixNote: string): Pr
   const lang = c.language || PLATFORM[c.platform]?.defaultLang || langForCountry(c.country);
   const pf = PLATFORM[c.platform]?.label ?? c.platform;
   const ko = lang.startsWith("ko");
-  const secondary = s.offer_secondary_use
+  const opt = optionalSecondary(s);
+  const secDetail = `게시 후 ${s.secondary_use_months}개월 동안 ${SCOPE_LABEL[s.secondary_use_scope]}${s.secondary_use_credit ? ", 재사용 시 원작자 아이디 표기" : ""}`;
+  const secondary = opt
+    ? `선택 사항(필수 아님) — 상대가 원하면 고르는 추가 제안이다. 허락 내용: ${secDetail}. 허락하면 그 대가로 아래 조회수 보너스를 준다(terms.secondary_use=true). 허락하지 않아도 식사권만으로 그대로 진행하며 그때는 보너스가 없다(terms.secondary_use=false). 강요하거나 여러 번 권하지 말 것. 상대가 아직 고르지 않았으면 terms.secondary_use=false.`
+    : s.offer_secondary_use
     ? `요청 — 게시 후 ${s.secondary_use_months}개월 동안 ${SCOPE_LABEL[s.secondary_use_scope]}${s.secondary_use_credit ? ", 재사용 시 원작자 아이디 표기" : ""}. 상대가 광고 사용을 거부하면 'SNS 재게시만'으로 물러나고, 그것도 거부하면 2차 가공 없이 진행 가능(그때 terms.secondary_use=false).`
     : "요청 안 함";
   const base = defaultTerms(s);
@@ -246,7 +256,7 @@ ${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
 - 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원${ko ? "" : " (외화로 쓸 땐 대략 환산해 함께 표기)"}
 - 릴스 공동 게시자(collab) 태그: ${base.collab ? "요청" : "요청 안 함"}
 - 2차 가공(우리가 콘텐츠를 재사용하는 허락): ${secondary}
-- 조회수 보너스(게시 후 30일 조회수 기준): ${bonusLabel(base)}${base.bonus_step_views ? ". 구간 추가분(몇 회마다 얼마)과 총액 상한은 고정이라 협상에서 바꾸지 마. 첫 DM에서는 이 세 숫자(기준 조회수와 금액, 이후 구간당 추가 금액, 총액 상한)를 빠짐없이 한 줄로 정확히 쓴다" : ""}
+- 조회수 보너스(게시 후 30일 조회수 기준${opt ? ", 2차 가공을 허락한 경우에만 지급" : ""}): ${bonusLabel({ ...base, bonus_needs_secondary: null })}${base.bonus_step_views ? ". 구간 추가분(몇 회마다 얼마)과 총액 상한은 고정이라 협상에서 바꾸지 마. 첫 DM에서는 이 세 숫자(기준 조회수와 금액, 이후 구간당 추가 금액, 총액 상한)를 빠짐없이 한 줄로 정확히 쓴다" : ""}
 [비딩 상한 — 절대 넘기지 마] 식사권 최대 ${s.max_meal_krw.toLocaleString("ko-KR")}원, 보너스 최대 ${s.max_bonus_krw.toLocaleString("ko-KR")}원. 상대가 그 이상을 요구하면 상한 안에서 대안을 제시하고, 그래도 안 되면 stage를 no_deal로.
 [현재 조건] ${JSON.stringify(current)}
 
@@ -257,7 +267,7 @@ ${input.incoming ? `\n[방금 들어온 상대 메시지]\n${input.incoming}` : 
 [이번에 할 일: ${purpose}]
 ${
   purpose === "first_dm"
-    ? "첫 DM. 짧게(5~7문장): 누구인지, 왜 이 사람인지(소개글에서 확인되는 것만), 제안 4가지를 한 줄씩, 관심 있으면 방문 가능한 날짜를 알려달라고 마무리."
+    ? `첫 DM. 짧게(5~7문장): 누구인지, 왜 이 사람인지(소개글에서 확인되는 것만), ${opt ? "기본 제안(식사권을 드리고 릴스 1편 게시를 부탁)을 먼저 쓰고, 그 아래에 '선택 사항'이라고 분명히 구분해 2차 가공 허락 시 받는 조회수 보너스를 쓴다. 요청하지 않는 항목(위에 '요청 안 함')은 아예 언급하지 않는다" : "제안 항목을 한 줄씩(위에 '요청 안 함'인 항목은 언급하지 않는다)"}, 관심 있으면 방문 가능한 날짜를 알려달라고 마무리.`
     : purpose === "approved_confirm"
       ? "지점장이 진행을 확정했다. 합의 조건과 방문 일시를 다시 정리해 확정 안내를 보내고, 당일 매장에서 이름을 말하면 된다고 안내. stage는 approved_confirm."
       : purpose === "declined_notice"

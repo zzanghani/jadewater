@@ -854,6 +854,8 @@ export type SeedingTerms = {
   bonus_step_views?: number | null
   bonus_step_krw?: number | null
   bonus_cap_krw?: number | null
+  // true 이면 2차 가공을 허락한 경우(secondary_use=true)에만 보너스를 준다
+  bonus_needs_secondary?: boolean | null
   note?: string | null
 }
 
@@ -875,6 +877,8 @@ export type SeedingSettings = {
   max_meal_krw: number
   offer_collab: boolean
   offer_secondary_use: boolean
+  // 2차 가공을 선택 사항으로 — 허락한 사람에게만 조회수 보너스
+  secondary_optional: boolean
   bonus_views: number
   bonus_krw: number
   max_bonus_krw: number
