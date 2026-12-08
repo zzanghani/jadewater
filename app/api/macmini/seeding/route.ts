@@ -175,6 +175,13 @@ export async function POST(request: Request) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
 
   switch (action) {
+    // 환경 이전용: 한 매장의 후보를 그대로 내려준다(그린 → 블루로 옮길 때 작업기가 읽어 found 로 다시 올린다).
+    case "export": {
+      const storeId = String(body.store_id ?? "");
+      const { data } = await supabase.from("seeding_candidates").select("*").eq("store_id", storeId).limit(2000);
+      return NextResponse.json({ candidates: data ?? [] });
+    }
+
     // 검색 결과 보고. 이미 있는 아이디는 수치만 갱신(상태는 그대로).
     case "found": {
       const storeId = String(body.store_id ?? "");
