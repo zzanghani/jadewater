@@ -108,7 +108,8 @@ export async function GET(request: Request) {
       // 'DM 전 승인'이 켜진 매장은 지점장이 초안을 확인하고 '진행'을 누른 후보만 보낸다.
       to_dm: mine.filter((c) => c.status === "dm_approved" && (!s.require_dm_approval || (c.dm_confirmed_at && c.dm_draft))).map(slim),
       awaiting_confirm: mine.filter((c) => c.status === "dm_approved" && s.require_dm_approval && !(c.dm_confirmed_at && c.dm_draft)).length,
-      to_check: mine.filter((c) => ["dm_sent", "negotiating", "agreed"].includes(c.status)).map(slim),
+      // 방문 날짜가 잡힌 뒤(지점장 확인 대기·확정)에도 상대가 말을 걸 수 있다(일정 변경·질문) — 계속 확인한다.
+      to_check: mine.filter((c) => ["dm_sent", "negotiating", "agreed", "scheduled", "approved"].includes(c.status)).map(slim),
       to_notice: needNotice.map(slim),
       to_followup: toFollowup.map(slim),
       known_handles: knownHandles,
@@ -346,8 +347,14 @@ export async function POST(request: Request) {
         retryTail = tail.length;
       }
       const now = new Date().toISOString();
+      const stateNote =
+        ctx.c.status === "scheduled"
+          ? "방문 일정이 잡혀 매장 책임자의 최종 확인을 기다리는 중이다. 아직 '확정됐다'고 말하지 마라. 질문에는 매장 소개에 있는 내용으로 답하고, 상대가 날짜·시간·인원을 바꾸고 싶어 하면 새 일정을 visit_at·visit_party에 담고 '확인 후 다시 연락드리겠다'고 답해라. 제안 조건은 바꾸지 마라. stage는 scheduled."
+          : ctx.c.status === "approved"
+            ? "방문이 이미 확정됐다(또는 방문을 마쳤다). 질문에는 매장 소개에 있는 내용으로 답해라. 상대가 날짜·시간·인원 변경이나 취소를 말하면 받아들였다고 말하지 말고 '매장에 확인한 뒤 바로 다시 연락드리겠다'고 답해라. 제안 조건은 바꾸지 마라. 게시했다고 알려오면 고맙다고 답해라. stage는 approved_confirm."
+            : null;
       const d = await draftSeedingMessage(
-        { storeName: ctx.storeName, settings: ctx.s, candidate: ctx.c, history: ctx.history.slice(0, ctx.history.length - retryTail), incoming: retryText ?? incoming.map((m) => m.text).join("\n"), purpose: "reply", todayKst: kstDateString(0) },
+        { stateNote, storeName: ctx.storeName, settings: ctx.s, candidate: ctx.c, history: ctx.history.slice(0, ctx.history.length - retryTail), incoming: retryText ?? incoming.map((m) => m.text).join("\n"), purpose: "reply", todayKst: kstDateString(0) },
         apiKey
       );
       // 들어온 메시지 기록(마지막 것만 번역 붙임)
@@ -369,7 +376,7 @@ export async function POST(request: Request) {
       // 지점장이 이미 결정한 뒤에 온 메시지는 상태를 되돌리지 않는다.
       const locked = ["approved", "declined", "done", "rejected", "scheduled"].includes(ctx.c.status);
       const status = locked ? ctx.c.status : nextStatus(d.stage, ctx.c.status === "dm_sent" ? "negotiating" : ctx.c.status);
-      const terms: SeedingTerms | null = d.terms ? clampTerms(d.terms, ctx.s) : ctx.c.agreed_terms;
+      const terms: SeedingTerms | null = !locked && d.terms ? clampTerms(d.terms, ctx.s) : ctx.c.agreed_terms;
       const patch: Partial<SeedingCandidate> = {
         status,
         last_in_at: now,
@@ -378,8 +385,16 @@ export async function POST(request: Request) {
         ai_summary: d.summary_ko || ctx.c.ai_summary,
         agreed_terms: terms,
       };
-      if (d.visit_at) patch.visit_at = d.visit_at;
-      if (d.visit_party) patch.visit_party = d.visit_party;
+      // 확정된 방문의 일시는 AI가 혼자 바꾸지 않는다(지점장에게 알리기만 한다).
+      if (d.visit_at && ctx.c.status !== "approved") patch.visit_at = d.visit_at;
+      if (d.visit_party && ctx.c.status !== "approved") patch.visit_party = d.visit_party;
+      if (ctx.c.status === "scheduled" || ctx.c.status === "approved") {
+        await notifyStore(supabase, ctx.c.store_id, {
+          title: `${ctx.storeName} 인플루언서 메시지`,
+          body: `${ctx.c.platform === "instagram" ? "@" : ""}${ctx.c.ig_handle} · ${(d.incoming_ko || d.summary_ko || "새 메시지가 왔어요").slice(0, 80)}`,
+          url: "/seeding",
+        });
+      }
       if (status === "scheduled" && ctx.c.status !== "scheduled") {
         patch.notified_at = now;
         await notifyStore(supabase, ctx.c.store_id, {
@@ -390,7 +405,7 @@ export async function POST(request: Request) {
       }
       await supabase.from("seeding_candidates").update(patch).eq("id", ctx.c.id);
       // 지점장 결정 대기 상태로 넘어갔으면 "확인 후 연락드릴게요" 식 답만 보내고 멈춘다 — AI 초안이 그 역할을 하도록 stage=scheduled 글은 그대로 보낸다.
-      return NextResponse.json({ ok: true, reply: locked && ctx.c.status === "scheduled" ? null : d.reply, reply_ko: d.reply_ko, status });
+      return NextResponse.json({ ok: true, reply: d.reply, reply_ko: d.reply_ko, status });
     }
 
     // 작업기가 판단한 상태 변경 (no_reply, failed, done 등)

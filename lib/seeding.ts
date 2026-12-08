@@ -186,6 +186,8 @@ export type DraftInput = {
   /** 업로드 독촉일 때: 방문 며칠 지났는지, 목표 업로드 마감 */
   followup?: { days_since_visit: number; upload_by: string | null } | null;
   todayKst: string; // YYYY-MM-DD
+  /** 지금 대화가 놓인 상황(지점장 확인 대기·방문 확정 뒤)에 맞춘 추가 지시 */
+  stateNote?: string | null;
 };
 
 /**
@@ -287,7 +289,7 @@ ${
           : "상대 메시지에 답한다. 질문엔 답하고, 조건 조정 요구는 상한 안에서 비딩하고, 조건이 맞으면 방문 날짜·시간·인원을 구체적으로 확정해라. 날짜·시간·인원이 모두 정해지면 stage=scheduled 와 visit_at(ISO, 한국시간, 예 2026-12-10T18:30:00+09:00)을 채운다. 조건은 맞는데 날짜만 남았으면 agreed. 아직 조율 중이면 negotiating. 상대가 거절했거나 상한을 넘겨 합의가 불가능하면 no_deal. [거절 처리 — 중요] 상대가 분명히 거절하면 한 번에 받아들인다: 이유를 추측해서 다른 조건을 빼주겠다며 다시 권하지 말고, 감사 인사 2~3문장으로 짧게 마무리하고 stage=no_deal. 특히 '무상·물물교환(互惠·ギフティング·barter·식사 제공만) 협업은 하지 않는다', '유료 협업만 한다', 원고료·출연료를 달라는 말은 '현금 보수를 원한다'는 뜻이다 — 우리는 현금 원고료 예산이 없으므로(줄 수 있는 것은 식사권과 조회수 보너스뿐) 조건을 낮춘 식사권 제안을 다시 내밀지 말고, 유료 협업 기준을 알려줘서 고맙다고 하고 이번에는 어렵다고 정중히 마무리한다(stage=no_deal). 상대가 금액을 묻거나 조건을 조율하자고 먼저 말한 경우에만 비딩한다."
 }
 
-${fixNote}
+${fixNote}${input.stateNote ? `\n[지금 상황 — 반드시 지켜라] ${input.stateNote}\n` : ""}
 아래 JSON만 출력(설명·코드블록 없이):
 {"reply":"보낼 메시지(상대 언어)","reply_ko":"그 메시지의 한국어 번역","stage":"first_dm|negotiating|agreed|scheduled|no_deal|approved_confirm|declined_notice","terms":{"meal_krw":0,"collab":true,"secondary_use":true,"secondary_use_months":${s.secondary_use_months},"secondary_use_scope":"sns|ads","bonus_views":0,"bonus_krw":0,"note":"조건 메모(한국어, 없으면 null)"},"visit_at":null,"visit_party":null,"summary_ko":"지점장용 2~3문장 요약","incoming_ko":"상대 마지막 메시지 한국어 번역(없으면 null)"}`;
 
