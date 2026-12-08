@@ -335,14 +335,23 @@ export async function POST(request: Request) {
       const norm = (t: string) => t.replace(/\s+/g, "").slice(0, 200);
       const known = new Set(ctx.history.map((m) => norm(m.text)));
       const incoming = (Array.isArray(body.messages) ? (body.messages as { text: string; at?: string }[]) : []).filter((m) => typeof m.text === "string" && m.text.trim() && !known.has(norm(m.text)));
-      if (incoming.length === 0) return NextResponse.json({ ok: true, reply: null });
+      // 지난번에 답 초안이 실패해 상대 글만 기록되고 답이 안 나간 경우: 같은 글이 다시 보고되면 그 글에 대한 답을 다시 만든다(기록은 중복하지 않음).
+      let retryText: string | null = null;
+      let retryTail = 0;
+      if (incoming.length === 0) {
+        const tail: string[] = [];
+        for (let i = ctx.history.length - 1; i >= 0 && ctx.history[i].direction === "in"; i--) tail.unshift(ctx.history[i].text);
+        if (tail.length === 0) return NextResponse.json({ ok: true, reply: null });
+        retryText = tail.join("\n");
+        retryTail = tail.length;
+      }
       const now = new Date().toISOString();
       const d = await draftSeedingMessage(
-        { storeName: ctx.storeName, settings: ctx.s, candidate: ctx.c, history: ctx.history, incoming: incoming.map((m) => m.text).join("\n"), purpose: "reply", todayKst: kstDateString(0) },
+        { storeName: ctx.storeName, settings: ctx.s, candidate: ctx.c, history: ctx.history.slice(0, ctx.history.length - retryTail), incoming: retryText ?? incoming.map((m) => m.text).join("\n"), purpose: "reply", todayKst: kstDateString(0) },
         apiKey
       );
       // 들어온 메시지 기록(마지막 것만 번역 붙임)
-      await supabase.from("seeding_messages").insert(
+      if (incoming.length > 0) await supabase.from("seeding_messages").insert(
         incoming.map((m, i) => ({
           candidate_id: ctx.c.id,
           direction: "in" as const,
