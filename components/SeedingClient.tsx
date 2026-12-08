@@ -722,6 +722,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
         </div>
         {f.offer_secondary_use && (
           <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-muted/30 p-2">
+            <label className="col-span-2 flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!f.secondary_optional} onChange={(e) => setF((s) => ({ ...s, secondary_optional: e.target.checked }))} /><span>2차 가공은 선택 사항으로 (허락한 사람에게만 조회수 보너스)<span className="block text-[10px] text-muted">기본 제안은 식사권 + 릴스 1편만. 2차 가공을 허락하면 보너스를 받는다고 따로 안내해요. 허락하지 않으면 보너스 없이 진행합니다.</span></span></label>
             <Field label="2차 가공 기간 (개월)"><input inputMode="numeric" value={String(f.secondary_use_months)} onChange={num("secondary_use_months")} className={inputCls} /></Field>
             <Field label="범위">
               <select value={f.secondary_use_scope} onChange={(e) => setF((s) => ({ ...s, secondary_use_scope: e.target.value as "sns" | "ads" }))} className={inputCls}>
