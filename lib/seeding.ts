@@ -199,7 +199,17 @@ export function foreignFragments(text: string, lang: string): string[] {
 }
 
 /** 초안을 받고, 다른 언어 글자가 섞였으면 그 부분을 짚어 최대 2번 다시 쓰게 한다. 끝내 섞이면 null(보내지 않는다). */
+/** AI 호출이 일시 오류(과부하)거나 답이 잘려 JSON이 깨지면 한 번 더 시도한다 — 초안 한 건 실패로 발송 회차가 멈추거나 답장이 밀리지 않게. */
 export async function draftSeedingMessage(input: DraftInput, apiKey: string): Promise<DraftResult | null> {
+  for (let i = 0; i < 3; i++) {
+    const d = await draftSeedingMessageOnce(input, apiKey).catch(() => null);
+    if (d) return d;
+    await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+  }
+  return null;
+}
+
+async function draftSeedingMessageOnce(input: DraftInput, apiKey: string): Promise<DraftResult | null> {
   const c = input.candidate;
   const lang = c.language || PLATFORM[c.platform]?.defaultLang || langForCountry(c.country);
   let fixNote = "";
@@ -284,7 +294,7 @@ ${fixNote}
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1500, thinking: { type: "disabled" }, messages: [{ role: "user", content: prompt }] }),
+    body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 4000, thinking: { type: "disabled" }, messages: [{ role: "user", content: prompt }] }),
   });
   if (!res.ok) return null;
   const data = (await res.json()) as { content?: { type: string; text?: string }[] };
