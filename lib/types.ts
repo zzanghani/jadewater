@@ -962,6 +962,8 @@ export type SeedingCandidate = {
   dm_draft_at: string | null
   dm_confirmed_at: string | null
   dm_confirmed_by: string | null
+  // 처음 DM을 보낸 계정 — 'official' | 'burner'. 답장도 이 계정에서 확인한다
+  sent_via: string | null
   dm_sent_at: string | null
   last_message_at: string | null
   last_in_at: string | null
