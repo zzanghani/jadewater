@@ -144,6 +144,7 @@ function Terms({ t }: { t: SeedingTerms | null }) {
   if (!t) return <span className="text-muted">조건 없음</span>;
   return (
     <ul className="space-y-0.5 text-xs">
+      {(t.fee_krw ?? 0) > 0 && <li>고정 보수 <b>{fmtKrw(t.fee_krw)}</b></li>}
       <li>식사권 <b>{fmtKrw(t.meal_krw)}</b></li>
       <li>공동 게시자 {t.collab ? "O" : "X"} · 2차 가공 {t.secondary_use ? `O (${t.secondary_use_months ?? "?"}개월 · ${t.secondary_use_scope ? SCOPE_LABEL[t.secondary_use_scope] : "범위 미정"})` : "X"}</li>
       <li>보너스: <b>{bonusLabel(t)}</b></li>
@@ -723,6 +724,10 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
           <Field label="구간당 추가 금액 (원)" hint="예: 50,000"><input inputMode="numeric" value={(f.bonus_step_krw ?? 0).toLocaleString("ko-KR")} onChange={num("bonus_step_krw")} className={inputCls} /></Field>
           <Field label="보너스 총액 상한 (원)" hint="0이면 상한 없음 — 영상이 크게 터지면 그만큼 나갑니다"><input inputMode="numeric" value={(f.bonus_total_cap_krw ?? 0).toLocaleString("ko-KR")} onChange={num("bonus_total_cap_krw")} className={inputCls} /></Field>
           <Field label="보너스 비딩 상한 (원)"><input inputMode="numeric" value={f.max_bonus_krw.toLocaleString("ko-KR")} onChange={num("max_bonus_krw")} className={inputCls} /></Field>
+          <Field label="고정 보수 1구간 — 중앙값 조회수 이상" hint="최근 영상 10개의 중앙값 기준"><input inputMode="numeric" value={(f.fee_tier1_views ?? 0).toLocaleString("ko-KR")} onChange={num("fee_tier1_views")} className={inputCls} /></Field>
+          <Field label="1구간 고정 보수 (원)" hint="0이면 없음. AI는 이 금액을 올리지 않고 설득해요"><input inputMode="numeric" value={(f.fee_tier1_krw ?? 0).toLocaleString("ko-KR")} onChange={num("fee_tier1_krw")} className={inputCls} /></Field>
+          <Field label="고정 보수 2구간 — 중앙값 조회수 이상"><input inputMode="numeric" value={(f.fee_tier2_views ?? 0).toLocaleString("ko-KR")} onChange={num("fee_tier2_views")} className={inputCls} /></Field>
+          <Field label="2구간 고정 보수 (원)" hint="0이면 없음"><input inputMode="numeric" value={(f.fee_tier2_krw ?? 0).toLocaleString("ko-KR")} onChange={num("fee_tier2_krw")} className={inputCls} /></Field>
         </div>
         <div className="mt-2 flex flex-col gap-1.5 text-xs">
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.offer_collab} onChange={(e) => setF((s) => ({ ...s, offer_collab: e.target.checked }))} /> 릴스 공동 게시자(collab) 태그 요청</label>

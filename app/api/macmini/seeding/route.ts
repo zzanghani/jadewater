@@ -260,7 +260,7 @@ export async function POST(request: Request) {
             ...fields,
             // 지점장 승인이 필요 없으면 바로 발송 대기로.
             status: s.require_dm_approval ? "found" : "dm_approved",
-            proposed_terms: defaultTerms(s),
+            proposed_terms: defaultTerms(s, { recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null }),
           });
           if (!error) inserted++;
         }

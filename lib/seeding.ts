@@ -82,8 +82,26 @@ export function langForCountry(country: string | null | undefined): string {
   return (country && COUNTRY[country.toUpperCase()]?.lang) || "en";
 }
 
-export function defaultTerms(s: SeedingSettings): SeedingTerms {
+/** 최근 영상 조회수의 중앙값. 원자료가 6개 이상이면 그걸로, 아니면 저장된 대표값(예전 후보는 중앙값이 들어 있다). */
+export function medianViewsOf(c: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> | null | undefined): number | null {
+  if (!c) return null;
+  const v = (c.recent_reels ?? []).map((r) => r.views).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
+  if (v.length < 6) return c.avg_reel_views ?? null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+}
+
+/** 이 사람에게 줄 고정 보수(원) — 중앙값 조회수 구간으로 정한다. 해당 없으면 0. */
+export function feeFor(s: SeedingSettings, c: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> | null | undefined): number {
+  const m = medianViewsOf(c) ?? 0;
+  if ((s.fee_tier2_krw ?? 0) > 0 && m >= (s.fee_tier2_views ?? 0) && (s.fee_tier2_views ?? 0) > 0) return s.fee_tier2_krw;
+  if ((s.fee_tier1_krw ?? 0) > 0 && m >= (s.fee_tier1_views ?? 0) && (s.fee_tier1_views ?? 0) > 0) return s.fee_tier1_krw;
+  return 0;
+}
+
+export function defaultTerms(s: SeedingSettings, c?: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> | null): SeedingTerms {
   return {
+    fee_krw: c ? feeFor(s, c) || null : null,
     meal_krw: s.offer_meal_krw,
     collab: s.offer_collab,
     // 선택 사항이면 상대가 고르기 전까지는 '허락 안 함'으로 둔다
@@ -127,9 +145,11 @@ export function bonusLabel(t: SeedingTerms): string {
 export const SCOPE_LABEL: Record<"sns" | "ads", string> = { sns: "우리 SNS 재게시만", ads: "우리 SNS 재게시 + 유료 광고 소재" };
 
 /** 비딩 결과를 상한 안으로 자른다 — AI가 상한을 넘겨 약속하는 일을 막는다. */
-export function clampTerms(t: SeedingTerms, s: SeedingSettings): SeedingTerms {
+export function clampTerms(t: SeedingTerms, s: SeedingSettings, feeCap?: number): SeedingTerms {
   return {
     ...t,
+    // 고정 보수는 구간 금액을 넘길 수 없다(feeCap 을 주지 않으면 이미 잘린 값을 그대로 둔다).
+    fee_krw: feeCap == null ? t.fee_krw ?? null : Math.min(Math.max(0, Math.round(t.fee_krw || 0)), feeCap) || null,
     meal_krw: Math.min(Math.max(0, Math.round(t.meal_krw || 0)), s.max_meal_krw),
     bonus_krw: Math.min(Math.max(0, Math.round(t.bonus_krw || 0)), s.max_bonus_krw),
     bonus_views: Math.max(0, Math.round(t.bonus_views || s.bonus_views)),
@@ -237,9 +257,32 @@ async function draftOnce(input: DraftInput, apiKey: string, fixNote: string): Pr
     : s.offer_secondary_use
     ? `요청 — 게시 후 ${s.secondary_use_months}개월 동안 ${SCOPE_LABEL[s.secondary_use_scope]}${s.secondary_use_credit ? ", 재사용 시 원작자 아이디 표기" : ""}. 상대가 광고 사용을 거부하면 'SNS 재게시만'으로 물러나고, 그것도 거부하면 2차 가공 없이 진행 가능(그때 terms.secondary_use=false).`
     : "요청 안 함";
-  const base = defaultTerms(s);
-  const current = c.agreed_terms ?? c.proposed_terms ?? base;
+  const current0 = c.agreed_terms ?? c.proposed_terms ?? null;
+  // 고정 보수: 조건이 이미 굳은 대화(합의·일정·확정)는 그때 조건 그대로, 그 전이면 이 사람 구간 금액.
+  const termsLocked = ["agreed", "scheduled", "approved", "done", "declined"].includes(c.status);
+  const fee = termsLocked ? current0?.fee_krw ?? 0 : feeFor(s, c);
+  const base = { ...defaultTerms(s), fee_krw: fee || null };
+  const current = current0 ?? base;
   const purpose = input.purpose ?? (input.history.length === 0 ? "first_dm" : "reply");
+  const won = (v: number) => `${v.toLocaleString("ko-KR")}원`;
+  const med = medianViewsOf(c);
+  const feeSaidBefore = input.history.some((m) => m.direction === "out" && fee > 0 && (m.text.includes(fee.toLocaleString("ko-KR")) || m.text.includes(fee.toLocaleString("en-US"))));
+  const maxTotal = fee + (base.bonus_cap_krw ?? base.bonus_krw ?? 0);
+  const feeRule = fee > 0
+    ? `[고정 보수 협상 — 냉정하게, 이 금액 안에서 끝낸다]
+우리가 줄 수 있는 현금 고정 보수는 ${won(fee)} 하나다. 이 금액은 올릴 수 없다(예외·"이번만"·"확인해 보겠다" 금지). 식사권과 조회수 보너스 숫자도 위 상한 그대로다. 상대가 더 부르면 금액을 올리는 대신 아래 순서로 설득한다.
+(1) 먼저 상대를 냉정하게 판단한다(판단 내용은 summary_ko에만 쓰고 reply에는 쓰지 않는다): 이 사람의 통상 조회수는 중앙값 ${med ?? "?"}회 · 평균 ${c.avg_reel_views ?? "?"}회 · 최고 ${c.max_reel_views ?? "?"}회 · 팔로워 ${c.followers ?? "?"}. 평균이 중앙값보다 크게 높으면 한두 편이 터진 것이지 매번 그만큼 나오는 계정이 아니다. 상대가 부른 금액이 자기 통상 조회수에 비해 높은지, 진짜 다른 유료 일감이 줄 서 있는 계정인지, 값을 한 번 불러 보는 것인지 가늠한다. 한국에 살고 있어 방문이 쉬운 사람은 들이는 품이 적다.
+(2) 설득 논리(사실만, 상대에게 맞는 것 2~3개를 골라 짧게):
+ - 이 금액은 계정 크기가 아니라 최근 영상들의 통상 조회수 구간으로 모든 분께 똑같이 책정하는 기준이다(사람마다 흥정으로 바뀌지 않는다는 점이 공정함의 근거).
+ - 받는 것 전체를 합쳐 보여 준다: 고정 보수 ${won(fee)} + 식사권 ${won(base.meal_krw)}(동반 포함) + 2차 가공을 허락하면 조회수 보너스 최대 ${won(base.bonus_cap_krw ?? base.bonus_krw ?? 0)} → 영상이 잘 나오면 최대 ${won(maxTotal)}에 식사까지. 조회수에 자신 있는 분일수록 유리한 구조다(상대가 "내 영상은 조회수가 잘 나온다"고 하면 바로 이 논리로 받는다: 그렇다면 보너스로 더 가져가시면 된다).
+ - 부담이 작다: 릴스 1편, 한 번 방문, 대본 강요 없음(매장 소개·위 제안에 없는 조건을 새로 지어내지 않는다).
+ - 상대가 한국에 살거나 여행 일정이 있으면 따로 시간을 크게 들이지 않아도 된다는 점.
+(3) 금지: 거짓 근거(다른 인플루언서가 이 금액에 했다, 자리가 몇 개 안 남았다, 오늘까지만 등 지어낸 압박), 상대 계정을 깎아내리는 말, 구걸·사과 반복. 담백하고 단호하게, 존중하는 말투로.
+(4) 설득은 두 번까지. 두 번 설명했는데도 ${won(fee)}보다 높은 고정 보수를 고집하면 미련 없이 정리한다: 기준을 알려줘서 고맙고 이번에는 우리 기준과 맞지 않아 어렵다, 기준이 맞을 때 다시 연락하겠다(stage=no_deal). 상대가 금액을 낮춰 오면 ${won(fee)} 이하일 때만 합의한다.
+(5) 지급 방법·시기를 물으면 "게시를 확인한 뒤 지급하며, 구체적인 방법은 매장에서 확인해 안내드리겠다"고만 답한다(세금·송금 수수료·지급일을 지어내지 않는다).
+${purpose === "first_dm" ? "" : feeSaidBefore ? "" : `(6) [이전 메시지에는 고정 보수가 없었다] 상대가 기존 조건(식사권·보너스)만으로 하겠다고 하면 그대로 진행한다(terms.fee_krw=0). 상대가 보수를 묻거나 유료 협업만 한다고 하거나 조건 때문에 망설이면 그때 "기준을 정비해 고정 보수 ${won(fee)}을 드릴 수 있게 됐다"고 제시하고 위 논리로 설득한다(terms.fee_krw=${fee}).`}
+terms.fee_krw 에는 지금 약속한 고정 보수(원)를 숫자로 쓴다.`
+    : "";
   const hist = input.history
     .slice(-20)
     .map((m) => `${m.direction === "out" ? "[우리]" : "[상대]"} ${m.text}`)
@@ -253,7 +296,7 @@ ${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
 
 [상대]
 - 플랫폼: ${pf} · 아이디: ${c.ig_handle}${c.display_name ? ` (${c.display_name})` : ""}
-- 국가 추정: ${c.country ?? "?"} · 팔로워 ${c.followers ?? "?"} · 최근 릴스 평균 조회수 ${c.avg_reel_views ?? "?"}
+- 국가 추정: ${c.country ?? "?"} · 팔로워 ${c.followers ?? "?"} · 최근 릴스 평균 조회수 ${c.avg_reel_views ?? "?"} · 중앙값 ${med ?? "?"} · 최고 ${c.max_reel_views ?? "?"}
 - 상대 소개글(우리가 아는 전부): ${c.bio ? JSON.stringify(c.bio.slice(0, 400)) : "(없음)"}${c.resident_hint ? `\n- ${ko ? "지역 근거" : "한국 거주·유학 근거"}: ${c.resident_hint}` : ""}
 - 반드시 이 언어로 써: ${LANG_NAME[lang] ?? lang} (${lang}). ${ko ? "매장 담당자가 근처에 사는 분께 보내는 정중하고 담백한 존댓말 DM. 광고 문구 같은 과장·느낌표 남발 금지." : "번역투가 아닌 현지 인플루언서에게 보내는 자연스러운 DM 톤."} 이모지는 1~2개까지.
 
@@ -265,11 +308,12 @@ ${s.brief || "(소개 미입력 — 매장 이름만으로 정중하게)"}
 5. 첫 DM의 마무리에는 매장 소개에 적힌 방문 가능 조건(요일·시간대·동반 인원)을 함께 알려주고 가능한 날짜를 묻는다.${ko ? `\n6. 국내 계정은 식사권을 받고 올리는 글에 '광고' 또는 '협찬' 표기가 법으로 의무다. 첫 DM의 제안 항목에 "게시물에 광고·협찬 표기 부탁드립니다"를 한 줄로 넣고, 상대가 표기를 거부하면 진행하지 않는다(stage no_deal).` : ""}
 
 [우리 제안 (기본)]
-- 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원${ko ? "" : " (외화로 쓸 땐 대략 환산해 함께 표기)"}
+${fee > 0 ? `- 고정 보수(현금): ${won(fee)} — 게시 확인 후 지급${ko ? "" : " (외화로 쓸 땐 대략 환산해 함께 표기)"}. ${purpose === "first_dm" ? "첫 DM의 제안 항목 맨 위에 한 줄로 쓴다." : ""}\n` : ""}- 식사권 지원: ${base.meal_krw.toLocaleString("ko-KR")}원${ko ? "" : " (외화로 쓸 땐 대략 환산해 함께 표기)"}
 - 릴스 공동 게시자(collab) 태그: ${base.collab ? "요청" : "요청 안 함"}
 - 2차 가공(우리가 콘텐츠를 재사용하는 허락): ${secondary}
 - 조회수 보너스(게시 후 30일 조회수 기준${opt ? ", 2차 가공을 허락한 경우에만 지급" : ""}): ${bonusLabel({ ...base, bonus_needs_secondary: null })}${base.bonus_step_views ? ". 구간 추가분(몇 회마다 얼마)과 총액 상한은 고정이라 협상에서 바꾸지 마. 첫 DM에서는 이 세 숫자(기준 조회수와 금액, 이후 구간당 추가 금액, 총액 상한)를 빠짐없이 한 줄로 정확히 쓴다" : ""}
 [비딩 상한 — 절대 넘기지 마] 식사권 최대 ${s.max_meal_krw.toLocaleString("ko-KR")}원, 기준 조회수 달성 보너스(첫 구간 금액)는 최대 ${s.max_bonus_krw.toLocaleString("ko-KR")}원까지만 올릴 수 있다. 이 숫자는 첫 구간 금액의 한도이지 보너스 총액 상한이 아니다 — 위 제안에 적힌 추가 구간·총액 상한은 그대로 두고, 올리지도 낮추지도 말고, 다른 숫자로 바꿔 말하지 마라. 상대가 그 이상을 요구하면 상한 안에서 대안을 제시하고, 그래도 안 되면 stage를 no_deal로.
+${feeRule}
 [현재 조건] ${JSON.stringify(current)}
 
 [지금까지 대화]
@@ -286,12 +330,12 @@ ${
         ? "지점장이 이번엔 진행하지 않기로 했다. 정중하게 이번 일정은 어렵고 다음 기회에 연락하겠다고 안내. stage는 declined_notice."
         : purpose === "upload_followup"
           ? `방문한 지 ${input.followup?.days_since_visit ?? "?"}일이 지났는데 아직 게시물을 못 봤다. 방문해 줘서 고맙다는 인사 → 게시 예정일을 알려달라는 부탁 → ${input.followup?.upload_by ? `${input.followup.upload_by}까지 올라가면 좋겠다는 이유(연휴 전 노출)` : "가능하면 빨리"} → 올리면 링크를 보내달라(보너스 조회수 확인용). 재촉처럼 들리지 않게 짧고 따뜻하게. stage는 upload_followup.`
-          : "상대 메시지에 답한다. 질문엔 답하고, 조건 조정 요구는 상한 안에서 비딩하고, 조건이 맞으면 방문 날짜·시간·인원을 구체적으로 확정해라. 날짜·시간·인원이 모두 정해지면 stage=scheduled 와 visit_at(ISO, 한국시간, 예 2026-12-10T18:30:00+09:00)을 채운다. 조건은 맞는데 날짜만 남았으면 agreed. 아직 조율 중이면 negotiating. 상대가 거절했거나 상한을 넘겨 합의가 불가능하면 no_deal. [거절 처리 — 중요] 상대가 분명히 거절하면 한 번에 받아들인다: 이유를 추측해서 다른 조건을 빼주겠다며 다시 권하지 말고, 감사 인사 2~3문장으로 짧게 마무리하고 stage=no_deal. 특히 '무상·물물교환(互惠·ギフティング·barter·식사 제공만) 협업은 하지 않는다', '유료 협업만 한다', 원고료·출연료를 달라는 말은 '현금 보수를 원한다'는 뜻이다 — 우리는 현금 원고료 예산이 없으므로(줄 수 있는 것은 식사권과 조회수 보너스뿐) 조건을 낮춘 식사권 제안을 다시 내밀지 말고, 유료 협업 기준을 알려줘서 고맙다고 하고 이번에는 어렵다고 정중히 마무리한다(stage=no_deal). 상대가 금액을 묻거나 조건을 조율하자고 먼저 말한 경우에만 비딩한다."
+          : `상대 메시지에 답한다. 질문엔 답하고, 조건 조정 요구는 상한 안에서 비딩하고, 조건이 맞으면 방문 날짜·시간·인원을 구체적으로 확정해라. 날짜·시간·인원이 모두 정해지면 stage=scheduled 와 visit_at(ISO, 한국시간, 예 2026-12-10T18:30:00+09:00)을 채운다. 조건은 맞는데 날짜만 남았으면 agreed. 아직 조율 중이면 negotiating. 상대가 거절했거나 상한을 넘겨 합의가 불가능하면 no_deal. [거절 처리 — 중요] 상대가 분명히 거절하면 한 번에 받아들인다: 이유를 추측해서 다른 조건을 빼주겠다며 다시 권하지 말고, 감사 인사 2~3문장으로 짧게 마무리하고 stage=no_deal. 특히 '무상·물물교환(互惠·ギフティング·barter·식사 제공만) 협업은 하지 않는다', '유료 협업만 한다', 원고료·출연료를 달라는 말은 '현금 보수를 원한다'는 뜻이다 — ${fee > 0 ? `우리가 줄 수 있는 현금은 고정 보수 ${won(fee)}이다 — 이 경우는 바로 포기하지 말고 위 [고정 보수 협상] 규칙대로 그 금액 안에서 설득한다. 설득 두 번에도 안 되면 정중히 마무리(stage=no_deal).` : "우리는 현금 원고료 예산이 없으므로(줄 수 있는 것은 식사권과 조회수 보너스뿐) 조건을 낮춘 식사권 제안을 다시 내밀지 말고, 유료 협업 기준을 알려줘서 고맙다고 하고 이번에는 어렵다고 정중히 마무리한다(stage=no_deal)."} 상대가 금액을 묻거나 조건을 조율하자고 먼저 말한 경우에만 비딩한다.`
 }
 
 ${fixNote}${input.stateNote ? `\n[지금 상황 — 반드시 지켜라] ${input.stateNote}\n` : ""}
 아래 JSON만 출력(설명·코드블록 없이):
-{"reply":"보낼 메시지(상대 언어)","reply_ko":"그 메시지의 한국어 번역","stage":"first_dm|negotiating|agreed|scheduled|no_deal|approved_confirm|declined_notice","terms":{"meal_krw":0,"collab":true,"secondary_use":true,"secondary_use_months":${s.secondary_use_months},"secondary_use_scope":"sns|ads","bonus_views":0,"bonus_krw":0,"note":"조건 메모(한국어, 없으면 null)"},"visit_at":null,"visit_party":null,"summary_ko":"지점장용 2~3문장 요약","incoming_ko":"상대 마지막 메시지 한국어 번역(없으면 null)"}`;
+{"reply":"보낼 메시지(상대 언어)","reply_ko":"그 메시지의 한국어 번역","stage":"first_dm|negotiating|agreed|scheduled|no_deal|approved_confirm|declined_notice","terms":{"fee_krw":0,"meal_krw":0,"collab":true,"secondary_use":true,"secondary_use_months":${s.secondary_use_months},"secondary_use_scope":"sns|ads","bonus_views":0,"bonus_krw":0,"note":"조건 메모(한국어, 없으면 null)"},"visit_at":null,"visit_party":null,"summary_ko":"지점장용 2~3문장 요약","incoming_ko":"상대 마지막 메시지 한국어 번역(없으면 null)"}`;
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -310,6 +354,7 @@ ${fixNote}${input.stateNote ? `\n[지금 상황 — 반드시 지켜라] ${input
     const terms = j.terms
       ? clampTerms(
           {
+            fee_krw: purpose === "first_dm" ? fee : Number(j.terms.fee_krw ?? current.fee_krw ?? 0),
             meal_krw: Number(j.terms.meal_krw ?? current.meal_krw),
             collab: typeof j.terms.collab === "boolean" ? j.terms.collab : current.collab,
             secondary_use: typeof j.terms.secondary_use === "boolean" ? j.terms.secondary_use : current.secondary_use,
@@ -319,7 +364,8 @@ ${fixNote}${input.stateNote ? `\n[지금 상황 — 반드시 지켜라] ${input
             bonus_krw: Number(j.terms.bonus_krw ?? current.bonus_krw),
             note: typeof j.terms.note === "string" ? j.terms.note : null,
           },
-          s
+          s,
+          fee
         )
       : null;
     const visitAt = typeof j.visit_at === "string" && !Number.isNaN(Date.parse(j.visit_at)) ? new Date(j.visit_at).toISOString() : null;

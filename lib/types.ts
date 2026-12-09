@@ -856,6 +856,8 @@ export type SeedingTerms = {
   bonus_cap_krw?: number | null
   // true 이면 2차 가공을 허락한 경우(secondary_use=true)에만 보너스를 준다
   bonus_needs_secondary?: boolean | null
+  // 고정 보수(현금, 원). 게시 확인 뒤 지급. 없으면 0/null
+  fee_krw?: number | null
   note?: string | null
 }
 
@@ -886,6 +888,11 @@ export type SeedingSettings = {
   bonus_step_views: number
   bonus_step_krw: number
   bonus_total_cap_krw: number
+  // 고정 보수 2단 — 최근 영상 중앙값 조회수가 tier2 이상이면 tier2 금액, tier1 이상이면 tier1 금액. 0원이면 그 구간 없음
+  fee_tier1_views: number
+  fee_tier1_krw: number
+  fee_tier2_views: number
+  fee_tier2_krw: number
   daily_dm_cap: number
   require_dm_approval: boolean
   sender_account: 'official' | 'burner'
