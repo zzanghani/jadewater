@@ -152,6 +152,14 @@ function Terms({ t }: { t: SeedingTerms | null }) {
   );
 }
 
+// 최근 영상 원자료(최대 10개)의 중앙값. 원자료가 6개 이상 있을 때만(예전 후보는 5개만 저장돼 있어 뺀다).
+function medianViews(c: SeedingCandidate): number | null {
+  const v = (c.recent_reels ?? []).map((r) => r.views).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
+  if (v.length < 6) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+}
+
 function Head({ c }: { c: SeedingCandidate }) {
   return (
     <div className="flex items-start justify-between gap-2">
@@ -166,7 +174,7 @@ function Head({ c }: { c: SeedingCandidate }) {
         </div>
         {c.resident_hint && <div className="mt-0.5"><span className="rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand-dark">{c.resident_hint.startsWith("지역") ? "📍" : "🇰🇷"} {c.resident_hint}</span></div>}
         <div className="mt-0.5 text-xs text-muted">
-          팔로워 {fmtNum(c.followers)} · {c.platform === "xiaohongshu" ? "노트 평균" : "영상 평균"} {fmtNum(c.avg_reel_views)}회{c.max_reel_views ? ` (최고 ${fmtNum(c.max_reel_views)})` : ""} · {LANG_NAME[c.language ?? ""] ?? c.language ?? "언어 ?"}
+          팔로워 {fmtNum(c.followers)} · {c.platform === "xiaohongshu" ? "노트 평균" : "영상 평균"} {fmtNum(c.avg_reel_views)}회{medianViews(c) != null ? ` · 중앙값 ${fmtNum(medianViews(c))}회` : ""}{c.max_reel_views ? ` (최고 ${fmtNum(c.max_reel_views)})` : ""} · {LANG_NAME[c.language ?? ""] ?? c.language ?? "언어 ?"}
         </div>
         {c.linked_accounts && Object.keys(c.linked_accounts).length > 0 && (
           <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-muted">
@@ -368,7 +376,7 @@ function FoundList({ storeId, rows, requireApproval, onChanged, pending, start }
             {c.bio && <p className="mt-1 line-clamp-2 text-xs text-muted">{c.bio}</p>}
             {c.recent_reels && c.recent_reels.length > 0 && (
               <div className="mt-1 flex flex-wrap gap-1">
-                {c.recent_reels.slice(0, 3).map((r, i) => (
+                {c.recent_reels.slice(0, 10).map((r, i) => (
                   <a key={i} href={r.url} target="_blank" rel="noreferrer" className="rounded-md bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground">
                     {c.platform === "xiaohongshu" ? "노트" : c.platform === "tiktok" ? "영상" : "릴스"} {fmtNum(r.views)}회
                   </a>
@@ -684,7 +692,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
         <div className="grid grid-cols-2 gap-2">
           <Field label="팔로워 최소"><input inputMode="numeric" value={f.min_followers.toLocaleString("ko-KR")} onChange={num("min_followers")} className={inputCls} /></Field>
           <Field label="팔로워 최대" hint="0이면 상한 없음. 식사권만으로 오는 건 보통 1만 이하"><input inputMode="numeric" value={(f.max_followers ?? 0).toLocaleString("ko-KR")} onChange={num("max_followers")} className={inputCls} /></Field>
-          <Field label="릴스 평균 조회수 최소"><input inputMode="numeric" value={f.min_reel_views.toLocaleString("ko-KR")} onChange={num("min_reel_views")} className={inputCls} /></Field>
+          <Field label="릴스 평균 조회수 최소" hint="최근 영상 10개(고정 영상 제외)의 평균"><input inputMode="numeric" value={f.min_reel_views.toLocaleString("ko-KR")} onChange={num("min_reel_views")} className={inputCls} /></Field>
         </div>
         <label className="mt-2 flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!f.prefer_kr_residents} onChange={(e) => setF((s) => ({ ...s, prefer_kr_residents: e.target.checked }))} /><span>한국에 사는 외국인(교환학생·유학생·거주자) 우선<span className="block text-[10px] text-muted">소개글에 “유학·교환학생·한국 거주” 같은 말이 있으면 표시하고 위로 올려요. 소개글에 안 적은 사람은 못 알아봅니다.</span></span></label>
         <div className="mt-2 text-xs font-medium">국가 (DM 언어는 국가에 맞춰 자동)</div>
