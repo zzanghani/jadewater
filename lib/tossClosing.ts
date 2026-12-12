@@ -24,6 +24,7 @@ type TossLineItem = {
   item?: { title?: string; name?: string; category?: { title?: string } };
 };
 type TossOrder = {
+  id?: string | number;
   orderState?: string;
   source?: string;
   createdAt?: string;
@@ -66,9 +67,49 @@ export type TossClosing = {
   open: { amount: number; orders: number };
   /** 결제 완료 + 미결제 = 지금까지의 매출 */
   live: number;
+  /** 미계산 주문을 몇 건 읽었는지(목록 조회 / 주문 번호 조회) — 점검용 */
+  openFetch: { fromList: number; fromIds: number };
 };
 
-export async function fetchTossClosing(keys: TossKeys, merchantId: string, ymd: string, now = Date.now()): Promise<TossClosing> {
+const listOf = (list: unknown): TossOrder[] => {
+  const l = list as { content?: TossOrder[]; items?: TossOrder[] } | TossOrder[];
+  return Array.isArray(l) ? l : l?.content || l?.items || [];
+};
+
+/**
+ * 아직 계산 안 한 주문(OPENED). 토스 주문 목록은 기본으로 결제 완료·취소 주문만 주므로 따로 읽어야 한다.
+ * 목록은 "결제 내역이 바뀐 시각" 기준이라 결제가 한 번도 없는 주문이 빠질 수 있어,
+ * 웹훅으로 받은 주문 번호(openOrderIds)가 있으면 번호로도 한 번 더 읽는다.
+ */
+async function fetchOpenOrders(keys: TossKeys, merchantId: string, openOrderIds: string[]): Promise<{ orders: TossOrder[]; fromList: number; fromIds: number }> {
+  const base = `/merchants/${encodeURIComponent(merchantId)}/order/orders`;
+  const byId = new Map<string, TossOrder>();
+  let fromList = 0;
+  let fromIds = 0;
+  try {
+    const arr = listOf(await callToss<unknown>(keys, base, { orderStates: "OPENED", page: 1, size: 500, sortOrder: "DESC" }));
+    for (const o of arr) if (o?.id != null && o.orderState === "OPENED") byId.set(String(o.id), o);
+    fromList = byId.size;
+  } catch {
+    // 목록이 안 되면 번호 조회만으로 간다
+  }
+  const missing = [...new Set(openOrderIds)].filter((id) => !byId.has(id)).slice(0, 200);
+  for (let i = 0; i < missing.length; i += 25) {
+    try {
+      const arr = listOf(await callToss<unknown>(keys, `${base}/by-ids`, { ids: missing.slice(i, i + 25).join(",") }));
+      for (const o of arr) {
+        if (o?.id == null || o.orderState !== "OPENED" || byId.has(String(o.id))) continue;
+        byId.set(String(o.id), o);
+        fromIds++;
+      }
+    } catch {
+      // 이 묶음만 건너뛴다
+    }
+  }
+  return { orders: [...byId.values()], fromList, fromIds };
+}
+
+export async function fetchTossClosing(keys: TossKeys, merchantId: string, ymd: string, now = Date.now(), openOrderIds: string[] = []): Promise<TossClosing> {
   const start = Date.parse(ymd + "T00:00:00+09:00");
   const end = start + 864e5;
   const inDay = (t: number | null) => t != null && t >= start && t < end;
@@ -82,10 +123,17 @@ export async function fetchTossClosing(keys: TossKeys, merchantId: string, ymd: 
       size: 500,
       sortOrder: "ASC",
     });
-    const l = list as { content?: TossOrder[]; items?: TossOrder[] } | TossOrder[];
-    const arr = Array.isArray(l) ? l : l?.content || l?.items || [];
+    const arr = listOf(list);
     orders.push(...arr);
     if (arr.length < 500) break;
+  }
+  // 오늘(또는 자정을 막 넘긴 영업일)을 볼 때만 미계산 주문을 더한다. 지난 날은 결제 끝난 주문만 본다.
+  let openFetch = { fromList: 0, fromIds: 0 };
+  if (now >= start && now < end + 6 * 36e5) {
+    const have = new Set(orders.map((o) => (o?.id != null ? String(o.id) : "")));
+    const r = await fetchOpenOrders(keys, merchantId, openOrderIds);
+    for (const o of r.orders) if (!have.has(String(o.id))) orders.push(o);
+    openFetch = { fromList: r.fromList, fromIds: r.fromIds };
   }
 
   const add = (o: Record<string, number>, k: string, v: number) => {
@@ -191,6 +239,7 @@ export async function fetchTossClosing(keys: TossKeys, merchantId: string, ymd: 
     items: Object.fromEntries(Object.entries(items).map(([k, v]) => [k, { ...v, amount: Math.round(v.amount) }])),
     open: { amount: Math.round(open.amount), orders: open.orders },
     live: Math.round(paid + open.amount),
+    openFetch,
   };
 }
 

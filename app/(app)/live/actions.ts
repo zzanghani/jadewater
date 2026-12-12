@@ -48,11 +48,40 @@ export async function loadLiveSales(): Promise<Record<string, LiveSales>> {
   const nowK = new Date(Date.now() + 9 * 36e5);
   const h = nowK.getUTCHours();
   const frac = nowK.getUTCMinutes() / 60;
+  // 오늘 열렸는데 아직 완료·취소 알림이 안 온 주문 번호(웹훅 기록) — 미계산 테이블을 놓치지 않게 토스에 번호로도 묻는다
+  const dayStart = new Date(Date.parse(today + "T00:00:00+09:00")).toISOString();
+  const openIds = new Map<string, string[]>();
+  await Promise.all(
+    targets.map(async (m) => {
+      const mid = merchantFor(m, today);
+      const opened = new Set<string>();
+      const closed = new Set<string>();
+      for (let fromRow = 0; fromRow < 5000; fromRow += 1000) {
+        const { data } = await service
+          .from("toss_webhook_events")
+          .select("type, payload")
+          .eq("merchant_id", mid)
+          .in("type", ["order.order.opened.v1", "order.order.completed.v1", "order.order.cancelled.v1"])
+          .gte("received_at", dayStart)
+          .order("received_at", { ascending: true })
+          .range(fromRow, fromRow + 999);
+        const rows = (data ?? []) as { type: string; payload: { data?: { orderId?: string | number } } | null }[];
+        for (const r of rows) {
+          const oid = r.payload?.data?.orderId;
+          if (oid != null) (r.type === "order.order.opened.v1" ? opened : closed).add(String(oid));
+        }
+        if (rows.length < 1000) break;
+      }
+      openIds.set(m.store_id, [...opened].filter((id) => !closed.has(id)));
+    })
+  );
   const out: Record<string, LiveSales> = {};
   await Promise.all(
     targets.map(async (m) => {
       try {
-        const c = await fetchTossClosing(keys, merchantFor(m, today), today);
+        const hint = openIds.get(m.store_id) ?? [];
+        const c = await fetchTossClosing(keys, merchantFor(m, today), today, Date.now(), hint);
+        console.log(`[live] store=${m.store_id} paid=${c.paid} open=${c.open.amount}(${c.open.orders}) list=${c.openFetch.fromList} byIds=${c.openFetch.fromIds} hint=${hint.length}`);
         const r = lwByStore.get(m.store_id);
         let lastWeekSameTime: number | null = null;
         let estimate: number | null = null;
