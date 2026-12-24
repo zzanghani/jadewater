@@ -434,6 +434,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, linked, created });
     }
 
+    // 리뷰노트 로그인은 2주쯤이면 풀린다 → 작업기가 로그인한 지 12일째부터 하루 한 번 미리 알린다.
+    case "login_reminder": {
+      const storeName = String(body.storeName ?? "").slice(0, 40);
+      const days = Number(body.days) || 12;
+      // lost: 진행 중인 회차가 없는 매장은 오류 메모를 남길 회차가 없어 풀림 알림이 못 갔다 → 여기로 알린다.
+      await notifyHqMasters(
+        supabase,
+        body.lost
+          ? {
+              title: `리뷰노트 로그인 풀림 · ${storeName}`.trim(),
+              body: "맥미니에서 이 매장 리뷰노트에 다시 로그인해야 체험단 작업이 이어져요.",
+              url: "/recruit",
+            }
+          : {
+              title: `리뷰노트 로그인 곧 만료 · ${storeName}`.trim(),
+              body: `로그인한 지 ${days}일째예요. 풀리기 전에 맥미니에서 이 매장 리뷰노트에 다시 로그인해 주세요.`,
+              url: "/recruit",
+            }
+      );
+      return NextResponse.json({ ok: true });
+    }
+
     // 실패 메모 (상태는 안 바꾼다 — 다음 주기에 다시 시도)
     // 리뷰노트 로그인이 풀린 경우는 사람이 맥미니에서 다시 로그인해야만 풀리므로,
     // 처음 감지됐을 때(그리고 하루 넘게 계속되면 하루 한 번) 본사 대표 계정에 푸시로 알린다.
@@ -446,6 +468,8 @@ export async function POST(request: Request) {
       const prevWasSame = prevNote.includes("로그인 풀림");
       const prevAgeMs = prevAt ? Date.now() - new Date(prevAt).getTime() : Infinity;
       await supabase.from("recruit_rounds").update(note(`오류: ${message}`)).eq("id", round.id);
+      // 작업기가 30분마다 이 메모를 새로 쓰므로 여기서는 "처음 감지" 한 번만 알린다.
+      // 풀려 있는 동안의 매일 재알림은 작업기가 login_reminder(lost)로 하루 한 번 보낸다.
       if (loginLost && (!prevWasSame || prevAgeMs > 24 * 3600_000)) {
         const { data: storeRow } = await supabase.from("stores").select("name").eq("id", round.store_id).maybeSingle();
         await notifyHqMasters(supabase, {
