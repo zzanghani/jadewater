@@ -1,7 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { bonusFor, defaultTerms, draftSeedingMessage } from "@/lib/seeding";
+import { bonusFor, defaultTerms, draftSeedingMessage, foreignFragments, langForCountry, translateManagerMessage, PLATFORM } from "@/lib/seeding";
 import { kstDateString } from "@/lib/date";
 import type { SeedingCandidate, SeedingMessage, SeedingSettings, SeedingTarget } from "@/lib/types";
 
@@ -399,4 +399,66 @@ export async function loadSeedingOverview(storeIds: string[]): Promise<{ ok: tru
     if (c.status !== "found" && c.status !== "rejected" && (!r.lastActivity || c.updated_at > r.lastActivity)) r.lastActivity = c.updated_at;
   }
   return { ok: true, rows: ids.map((id) => by.get(id)!) };
+}
+
+// ── 대화에 사람이 직접 한마디 보내기 ──────────────────────────────────────────
+// 대화가 이미 열린 상대에게만(첫 DM은 '발송 전 확인'으로 보낸다).
+const MANUAL_OK = ["dm_sent", "negotiating", "agreed", "scheduled", "approved"];
+const langOf = (c: Pick<SeedingCandidate, "language" | "platform" | "country">) => c.language || PLATFORM[c.platform]?.defaultLang || langForCountry(c.country);
+
+/** 한국어로 쓴 글을 상대 언어로 옮겨 돌려준다(저장하지 않는다 — 미리보기용). */
+export async function previewManagerMessage(storeId: string, candidateId: string, textKo: string): Promise<{ ok: true; text: string; back_ko: string; lang: string } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const ko = textKo.trim();
+  if (!ko) return { ok: false, error: "보낼 말을 적어 주세요." };
+  if (ko.length > 800) return { ok: false, error: "800자 안으로 줄여 주세요." };
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return { ok: false, error: "AI 키가 설정되지 않았어요." };
+  const [{ data: c }, { data: store }, { data: history }] = await Promise.all([
+    auth.supabase.from("seeding_candidates").select("*").eq("id", candidateId).eq("store_id", storeId).maybeSingle(),
+    auth.supabase.from("stores").select("name").eq("id", storeId).maybeSingle(),
+    auth.supabase.from("seeding_messages").select("direction, text, sent_at").eq("candidate_id", candidateId).order("sent_at"),
+  ]);
+  if (!c) return { ok: false, error: "상대를 찾지 못했어요." };
+  if (!MANUAL_OK.includes(c.status)) return { ok: false, error: "대화가 열려 있는 상대에게만 직접 보낼 수 있어요." };
+  const lang = langOf(c as SeedingCandidate);
+  const t = await translateManagerMessage({ textKo: ko, lang, storeName: store?.name ?? "매장", history: history ?? [] }, apiKey);
+  if (!t) return { ok: false, error: "번역하지 못했어요. 잠시 뒤 다시 눌러 주세요." };
+  return { ok: true, text: t.text, back_ko: t.back_ko, lang };
+}
+
+/** 미리보기로 확인한 글을 보내기 대기에 올린다 — 작업기가 다음 회차에 그 글 그대로 보낸다. */
+export async function queueManagerMessage(storeId: string, candidateId: string, text: string, textKo: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const body = text.trim();
+  if (!body) return { ok: false, error: "보낼 글이 비어 있어요." };
+  if (body.length > 2000) return { ok: false, error: "글이 너무 길어요." };
+  const { data: c } = await auth.supabase.from("seeding_candidates").select("status, language, platform, country, manager_msg").eq("id", candidateId).eq("store_id", storeId).maybeSingle();
+  if (!c) return { ok: false, error: "상대를 찾지 못했어요." };
+  if (!MANUAL_OK.includes(c.status)) return { ok: false, error: "대화가 열려 있는 상대에게만 직접 보낼 수 있어요." };
+  if (c.manager_msg) return { ok: false, error: "아직 안 나간 글이 있어요. 그 글이 나가거나 취소한 뒤 다시 보내 주세요." };
+  if (foreignFragments(body, langOf(c as SeedingCandidate)).length > 0) return { ok: false, error: "보낼 글에 한글이 섞여 있어요. 다시 번역해 주세요." };
+  const now = new Date().toISOString();
+  const { error } = await auth.supabase
+    .from("seeding_candidates")
+    .update({ manager_msg: body, manager_msg_ko: textKo.trim().slice(0, 800) || null, manager_msg_at: now, manager_msg_by: auth.userId, updated_at: now })
+    .eq("store_id", storeId)
+    .eq("id", candidateId);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/** 보내기 대기 중인 글을 거둔다(이미 나간 글은 되돌릴 수 없다). */
+export async function cancelManagerMessage(storeId: string, candidateId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await authStore(storeId);
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const { error } = await auth.supabase
+    .from("seeding_candidates")
+    .update({ manager_msg: null, manager_msg_ko: null, manager_msg_at: null, manager_msg_by: null, updated_at: new Date().toISOString() })
+    .eq("store_id", storeId)
+    .eq("id", candidateId);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }

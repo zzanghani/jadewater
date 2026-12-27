@@ -975,6 +975,11 @@ export type SeedingCandidate = {
   upload_url: string | null
   upload_views: number | null
   followup_at: string | null
+  // 사람이 직접 보내려고 세워 둔 글(상대 언어·한국어 원문). 작업기가 보내면 비운다
+  manager_msg: string | null
+  manager_msg_ko: string | null
+  manager_msg_at: string | null
+  manager_msg_by: string | null
   found_at: string
   created_at: string
   updated_at: string

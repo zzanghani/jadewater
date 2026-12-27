@@ -337,3 +337,53 @@ ${fixNote}${input.stateNote ? `\n[지금 상황 — 반드시 지켜라] ${input
     return null;
   }
 }
+
+/**
+ * 사람이 한국어로 쓴 한마디를 상대 언어로 옮긴다(내용을 보태거나 빼지 않는다).
+ * back_ko 는 옮긴 글을 다시 한국어로 풀어 쓴 것 — 보내기 전에 뜻이 맞는지 확인하는 용도. 실패하면 null.
+ */
+export async function translateManagerMessage(
+  input: { textKo: string; lang: string; storeName: string; history: Pick<SeedingMessage, "direction" | "text">[] },
+  apiKey: string
+): Promise<{ text: string; back_ko: string } | null> {
+  const lang = input.lang;
+  if (lang.startsWith("ko")) return { text: input.textKo.trim(), back_ko: input.textKo.trim() };
+  const hist = input.history.slice(-8).map((m) => `${m.direction === "out" ? "[우리]" : "[상대]"} ${m.text}`).join("\n");
+  let fixNote = "";
+  for (let i = 0; i < 3; i++) {
+    const prompt = `레스토랑 "${input.storeName}" 담당자가 인플루언서에게 DM으로 직접 보낼 한마디를 한국어로 썼다. 이 글을 ${LANG_NAME[lang] ?? lang}(${lang})로 옮겨라.
+
+[규칙]
+1. 뜻을 그대로 옮긴다. 내용을 보태거나 빼지 않고, 금액·날짜·시간·인원 숫자는 원문 그대로 쓴다(외화 환산을 새로 붙이지 않는다).
+2. 지정한 언어 하나로만 쓴다. 한글을 한 글자도 섞지 않는다. 매장 이름은 로마자 "Jade & Water"로 쓰고 지점명·역 이름만 그 언어로 옮긴다.
+3. 번역투가 아닌, 지금까지 대화의 말투에 맞는 자연스럽고 정중한 DM 문장으로 쓴다. 인사말이나 맺음말을 새로 지어 붙이지 않는다.
+
+[지금까지 대화(말투 참고용)]
+${hist || "(없음)"}
+
+[옮길 글(한국어)]
+${input.textKo.trim()}
+${fixNote}
+아래 JSON만 출력(설명·코드블록 없이):
+{"text":"옮긴 글","back_ko":"옮긴 글을 다시 한국어로 그대로 풀어 쓴 것"}`;
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 2000, thinking: { type: "disabled" }, messages: [{ role: "user", content: prompt }] }),
+    }).catch(() => null);
+    if (!res || !res.ok) continue;
+    const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+    const raw = data.content?.find((c) => c.type === "text")?.text?.trim();
+    if (!raw) continue;
+    try {
+      const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { text?: unknown; back_ko?: unknown };
+      if (typeof j.text !== "string" || !j.text.trim()) continue;
+      const bad = foreignFragments(j.text, lang);
+      if (bad.length === 0) return { text: j.text.trim(), back_ko: typeof j.back_ko === "string" ? j.back_ko.trim() : "" };
+      fixNote = `\n[다시 쓰기] 방금 옮긴 글에 한글이 섞였다: ${bad.map((b) => `"${b}"`).join(", ")}. 한글 없이 처음부터 다시 옮겨라.\n`;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
