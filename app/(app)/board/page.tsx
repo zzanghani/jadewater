@@ -8,7 +8,7 @@ import BoardTopTabs from "@/components/BoardTopTabs";
 import Avatar from "@/components/Avatar";
 import { fetchAvatarUrlById } from "@/lib/avatar";
 import { flattenBoardBodyForPreview } from "@/lib/boardBody";
-import { NOTICE, ALL_CATEGORIES } from "@/lib/board";
+import { NOTICE } from "@/lib/board";
 import type { BoardCategory } from "@/lib/types";
 
 function timeAgoLabel(iso: string): string {
@@ -45,11 +45,9 @@ export default async function BoardPage({
   // 직원(staff) 계정은 공지사항만 볼 수 있다 — 다른 카테고리를 주소로
   // 직접 넣어도 공지사항으로 되돌린다(실제 차단은 RLS가 한다).
   const isEmployee = !profile?.department && !isMaster && profile?.role === "staff";
-  const category: BoardCategory =
-    !isEmployee && ALL_CATEGORIES.includes(categoryParam as BoardCategory)
-      ? (categoryParam as BoardCategory)
-      : NOTICE;
-  const isWorkSection = category !== NOTICE;
+  // 업무게시판 분류(마케팅·운영HR·디자인·R&D)는 없앴다 — 이 화면은 공지사항만 보여준다(예전 글은 지우지 않고 남겨 둔다).
+  const category: BoardCategory = NOTICE;
+
 
   let query = supabase.from("board_posts").select("*").eq("category", category);
   query = showDone
@@ -101,7 +99,7 @@ export default async function BoardPage({
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-bold">게시판</h1>
-        {!isEmployee && (
+        {isMaster && (
           <Link
             href={`/board/new?category=${encodeURIComponent(category)}`}
             className="rounded-full bg-brand px-4 py-2 text-sm font-semibold text-white shadow-md shadow-brand/30"
@@ -111,23 +109,7 @@ export default async function BoardPage({
         )}
       </div>
 
-      <BoardTopTabs active={isWorkSection ? "work" : "notice"} statusSuffix={statusSuffix} employee={isEmployee} />
-
-      {!isEmployee && (
-        <div className="grid grid-cols-5 gap-1 rounded-2xl bg-card p-1.5">
-          {ALL_CATEGORIES.map((c) => (
-            <Link
-              key={c}
-              href={`/board?category=${encodeURIComponent(c)}${statusSuffix}`}
-              className={`whitespace-nowrap rounded-xl py-2 text-center text-[11px] font-semibold transition-colors ${
-                category === c ? "bg-foreground text-white shadow-sm" : "text-muted"
-              }`}
-            >
-              {c === NOTICE ? "공지" : c}
-            </Link>
-          ))}
-        </div>
-      )}
+      <BoardTopTabs active="notice" statusSuffix={statusSuffix} employee={isEmployee} />
 
       <Link
         href={
