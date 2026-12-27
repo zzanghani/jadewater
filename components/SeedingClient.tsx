@@ -1,13 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SettingsInput } from "@/app/(app)/seeding/actions";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
+import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, loadSeedingOverview, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SeedingOverviewRow, type SettingsInput } from "@/app/(app)/seeding/actions";
+import { SeedingStoreCompare, SeedingSummary, SeedingTable } from "@/components/SeedingInsights";
 import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, COUNTRY_CHOICE_KEYS, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
 import { upcomingHolidays } from "@/lib/seedingHolidays";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTarget, SeedingTerms } from "@/lib/types";
 
 type StoreOpt = { id: string; name: string };
-type Tab = "decide" | "candidates" | "progress" | "plan" | "settings";
+type Tab = "decide" | "candidates" | "progress" | "all" | "plan" | "settings";
+const ALL = "__all__";
+// 카드·표 어디서든 한 사람의 상세 화면을 연다.
+const OpenDetail = createContext<(id: string) => void>(() => {});
 const todayYmd = () => ymd(new Date());
 const fmtYmd = (d: string) => {
   const dt = new Date(`${d}T00:00:00+09:00`);
@@ -38,7 +42,10 @@ const ago = (iso: string | null | undefined) => {
 };
 
 export default function SeedingClient({ stores, defaultStoreId }: { stores: StoreOpt[]; defaultStoreId: string | null }) {
-  const [storeId, setStoreId] = useState(defaultStoreId ?? stores[0]?.id ?? "");
+  // 매장이 여러 개면(본사) 먼저 전체 매장 비교부터 보여준다.
+  const [storeId, setStoreId] = useState(stores.length > 1 ? ALL : (defaultStoreId ?? stores[0]?.id ?? ""));
+  const [overview, setOverview] = useState<SeedingOverviewRow[] | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [data, setData] = useState<SeedingData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("decide");
@@ -50,7 +57,17 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
   }, []);
 
   useEffect(() => {
-    if (!storeId) return;
+    let alive = true;
+    loadSeedingOverview(stores.map((s) => s.id)).then((r) => {
+      if (alive && r.ok) setOverview(r.rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [stores, tick]);
+
+  useEffect(() => {
+    if (!storeId || storeId === ALL) return;
     let alive = true;
     loadSeeding(storeId).then((r) => {
       if (!alive) return;
@@ -74,21 +91,42 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
     { key: "decide", label: "결정 대기", badge: toDecide.length },
     { key: "candidates", label: "후보", badge: found.length + toConfirm.filter((x) => !x.dm_confirmed_at).length },
     { key: "progress", label: "진행 중", badge: inProgress.length },
+    { key: "all", label: "전체 목록" },
     { key: "plan", label: "일정 역산", badge: data?.targets.filter((t) => t.status === "active").length || undefined },
     { key: "settings", label: "조건 설정" },
   ];
 
+  const pickStore = (id: string) => {
+    setData(null);
+    setError(null);
+    setDetailId(null);
+    setStoreId(id);
+  };
+  const storeSelect = stores.length > 1 && (
+    <select value={storeId} onChange={(e) => pickStore(e.target.value)} className="h-10 rounded-xl border border-border bg-card px-3 text-sm">
+      <option value={ALL}>전체 매장 비교</option>
+      {stores.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name}
+        </option>
+      ))}
+    </select>
+  );
+  if (storeId === ALL) {
+    return (
+      <div className="flex flex-col gap-4">
+        {storeSelect}
+        {!overview ? <p className="text-sm text-muted">불러오는 중…</p> : <SeedingStoreCompare rows={overview} stores={stores} onPick={pickStore} />}
+      </div>
+    );
+  }
+  const myOverview = overview?.find((r) => r.storeId === storeId);
+  const detail = detailId ? c.find((x) => x.id === detailId) : null;
+
   return (
+    <OpenDetail.Provider value={setDetailId}>
     <div className="flex flex-col gap-4">
-      {stores.length > 1 && (
-        <select value={storeId} onChange={(e) => setStoreId(e.target.value)} className="h-10 rounded-xl border border-border bg-card px-3 text-sm">
-          {stores.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      )}
+      {storeSelect}
 
       {data && !data.settings.enabled && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -96,6 +134,7 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
         </div>
       )}
       {error && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
+      {myOverview && tab !== "settings" && tab !== "plan" && <SeedingSummary row={myOverview} onTodo={setTab} />}
 
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/30 p-1 text-xs">
         {tabs.map((t) => (
@@ -119,6 +158,8 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
         <PlanTab storeId={storeId} data={data} onChanged={reload} pending={pending} start={start} />
       ) : tab === "decide" ? (
         <DecideList storeId={storeId} rows={toDecide} targets={data.targets} onChanged={reload} pending={pending} start={start} />
+      ) : tab === "all" ? (
+        <SeedingTable rows={c} onOpen={setDetailId} />
       ) : tab === "candidates" ? (
         <div className="flex flex-col gap-4">
           {toConfirm.length > 0 && data.settings.require_dm_approval && <ConfirmList storeId={storeId} rows={toConfirm} onChanged={reload} pending={pending} start={start} />}
@@ -127,7 +168,11 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
       ) : (
         <ProgressList storeId={storeId} rows={inProgress} finished={finished} targets={data.targets} settings={data.settings} onChanged={reload} pending={pending} start={start} />
       )}
+      {detail && data && (
+        <CandidateDetail storeId={storeId} c={detail} targets={data.targets} onClose={() => setDetailId(null)} />
+      )}
     </div>
+    </OpenDetail.Provider>
   );
 }
 
@@ -152,7 +197,16 @@ function Terms({ t }: { t: SeedingTerms | null }) {
   );
 }
 
-function Head({ c }: { c: SeedingCandidate }) {
+// 최근 영상 원자료(최대 10개)의 중앙값. 원자료가 6개 이상 있을 때만(예전 후보는 5개만 저장돼 있어 뺀다).
+function medianViews(c: SeedingCandidate): number | null {
+  const v = (c.recent_reels ?? []).map((r) => r.views).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
+  if (v.length < 6) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+}
+
+function Head({ c, noDetail }: { c: SeedingCandidate; noDetail?: boolean }) {
+  const open = useContext(OpenDetail);
   return (
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0">
@@ -177,7 +231,166 @@ function Head({ c }: { c: SeedingCandidate }) {
           </div>
         )}
       </div>
-      <Badge status={c.status} />
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <Badge status={c.status} />
+        {!noDetail && (
+          <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(c.id); }} className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-foreground">
+            상세 보기
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="rounded-xl bg-muted/30 p-2">
+      <div className="text-[10px] text-muted">{label}</div>
+      <div className="text-sm font-semibold">{value}</div>
+    </div>
+  );
+}
+function H3({ children }: { children: React.ReactNode }) {
+  return <h4 className="mb-1.5 mt-4 text-xs font-semibold text-muted">{children}</h4>;
+}
+
+// 한 사람 상세 — 프로필, 최근 영상별 조회수, 진행 이력, 조건, 대화 전체를 한 화면에.
+function CandidateDetail({ storeId, c, targets, onClose }: { storeId: string; c: SeedingCandidate; targets: SeedingTarget[]; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [onClose]);
+  const reels = (c.recent_reels ?? []).filter((r) => r.url);
+  const maxViews = Math.max(1, ...reels.map((r) => r.views ?? 0));
+  const med = medianViews(c);
+  const unit = c.platform === "xiaohongshu" ? "노트" : c.platform === "tiktok" ? "영상" : "릴스";
+  const terms = c.agreed_terms ?? c.proposed_terms;
+  const bonus = c.upload_views != null ? bonusFor(terms, c.upload_views) : 0;
+  const target = c.target_id ? targets.find((t) => t.id === c.target_id) : null;
+  const events = (
+    [
+      [c.found_at, "작업기가 찾음", c.score != null ? `점수 ${Math.round(c.score)}` : ""],
+      [c.dm_draft_at, "첫 DM 초안 작성", ""],
+      [c.dm_confirmed_at, "발송 전 확인(진행)", ""],
+      [c.dm_sent_at, "첫 DM 보냄", c.sent_via === "burner" ? "협업 계정" : c.sent_via === "official" ? "공식 계정" : ""],
+      [c.last_in_at, "상대의 마지막 답장", ""],
+      [c.decided_at, c.manager_decision === "approve" ? "지점장 결정: 진행" : c.manager_decision === "decline" ? "지점장 결정: 보류" : "지점장 결정", c.manager_note ?? ""],
+      [c.visit_at, c.visited_at ? "방문 예정이었던 날" : "방문 예정", c.visit_party ? `${c.visit_party}명` : ""],
+      [c.visited_at, "방문 확인", ""],
+      [c.followup_at, "업로드 독촉 DM", ""],
+      [c.uploaded_at, "업로드 확인", c.upload_views != null ? `${fmtNum(c.upload_views)}회` : ""],
+    ] as [string | null, string, string][]
+  )
+    .filter((e): e is [string, string, string] => !!e[0])
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center md:p-6" onClick={onClose}>
+      <div role="dialog" aria-modal="true" className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-card shadow-xl md:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <Head c={c} noDetail />
+          </div>
+          <button type="button" onClick={onClose} aria-label="닫기" className="h-8 w-8 shrink-0 rounded-full bg-muted/40 text-sm">✕</button>
+        </div>
+        <div className="overflow-y-auto px-4 pb-6 pt-3">
+          <div className="grid grid-cols-3 gap-1.5 md:grid-cols-6">
+            <Stat label="팔로워" value={fmtNum(c.followers)} />
+            <Stat label={`${unit} 평균`} value={`${fmtNum(c.avg_reel_views)}회`} />
+            <Stat label="중앙값" value={med != null ? `${fmtNum(med)}회` : "-"} />
+            <Stat label="최고" value={c.max_reel_views ? `${fmtNum(c.max_reel_views)}회` : "-"} />
+            <Stat label="팔로워 대비 평균" value={c.followers && c.avg_reel_views ? `${Math.round((c.avg_reel_views / c.followers) * 100)}%` : "-"} />
+            <Stat label="나라 · 언어" value={`${COUNTRY[(c.country ?? "").toUpperCase()]?.name ?? c.country ?? "?"} · ${LANG_NAME[c.language ?? ""] ?? c.language ?? "?"}`} />
+          </div>
+          <a href={PLATFORM[c.platform]?.profileUrl(c.ig_handle) ?? "#"} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-brand underline-offset-2 hover:underline">
+            {PLATFORM[c.platform]?.label ?? c.platform} 프로필 열기 ↗
+          </a>
+
+          {c.bio && (
+            <>
+              <H3>소개글</H3>
+              <p className="whitespace-pre-wrap rounded-xl bg-muted/30 px-3 py-2 text-xs leading-relaxed">{c.bio}</p>
+            </>
+          )}
+
+          {reels.length > 0 && (
+            <>
+              <H3>최근 {unit} {reels.length}개 조회수</H3>
+              <div className="flex flex-col gap-1">
+                {reels.map((r, i) => (
+                  <a key={i} href={r.url} target="_blank" rel="noreferrer" className="group grid grid-cols-[3.2rem_1fr_3.6rem] items-center gap-2 text-[11px]">
+                    <span className="text-muted">{r.posted_at ? new Date(r.posted_at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" }) : `#${i + 1}`}</span>
+                    <span className="min-w-0">
+                      <span className="block h-2 rounded-full bg-black/5">
+                        <span className="block h-2 rounded-full bg-brand" style={{ width: `${Math.max(2, Math.round(((r.views ?? 0) / maxViews) * 100))}%` }} />
+                      </span>
+                      {r.caption && <span className="mt-0.5 block truncate text-[10px] text-muted group-hover:text-foreground">{r.caption}</span>}
+                    </span>
+                    <span className="text-right font-semibold tabular-nums">{fmtNum(r.views)}회</span>
+                  </a>
+                ))}
+              </div>
+              <p className="mt-1 text-[10px] text-muted">막대를 누르면 그 게시물이 열려요. 찾았을 때 기준 숫자입니다.</p>
+            </>
+          )}
+
+          <H3>진행 이력</H3>
+          <ol className="flex flex-col gap-1.5 border-l-2 border-border pl-3">
+            {events.map(([at, label, extra], i) => (
+              <li key={i} className="text-xs">
+                <span className="font-semibold">{label}</span>
+                {extra && <span className="ml-1 text-muted">· {extra}</span>}
+                <div className="text-[10px] text-muted">{fmtDate(at)}</div>
+              </li>
+            ))}
+          </ol>
+          {c.worker_note && <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">작업기 메모: {c.worker_note}</p>}
+
+          <H3>{c.agreed_terms ? "합의한 조건" : "제안한 조건"}</H3>
+          <div className="rounded-xl bg-muted/30 p-2"><Terms t={terms} /></div>
+          {c.agreed_terms && c.proposed_terms && JSON.stringify(c.agreed_terms) !== JSON.stringify(c.proposed_terms) && (
+            <details className="mt-1 text-xs">
+              <summary className="cursor-pointer text-muted">처음 제안한 조건 보기</summary>
+              <div className="mt-1 rounded-xl border border-dashed border-border p-2"><Terms t={c.proposed_terms} /></div>
+            </details>
+          )}
+          {target && <p className="mt-2 text-xs text-muted">연결된 피크 목표: <b className="text-foreground">{target.name}</b> · 피크 {fmtYmd(target.peak_start)}</p>}
+          <TargetFit c={c} targets={targets} />
+
+          {c.uploaded_at && (
+            <>
+              <H3>업로드 성과</H3>
+              <div className="rounded-xl bg-green-50 px-3 py-2 text-xs text-green-800">
+                {fmtDate(c.uploaded_at)} 확인 · 조회수 {c.upload_views != null ? `${fmtNum(c.upload_views)}회` : "미입력"} · 보너스 {bonus > 0 ? fmtKrw(bonus) : "없음"}
+                {c.upload_url && <a href={c.upload_url} target="_blank" rel="noreferrer" className="ml-2 underline">게시물 열기 ↗</a>}
+              </div>
+            </>
+          )}
+
+          {c.ai_summary && (
+            <>
+              <H3>AI 요약</H3>
+              <p className="rounded-xl bg-purple-50 px-3 py-2 text-xs text-purple-900">{c.ai_summary}</p>
+            </>
+          )}
+
+          {c.status === "dm_approved" && c.dm_draft && (
+            <>
+              <H3>보낼 첫 DM 초안</H3>
+              <div className="whitespace-pre-wrap rounded-xl bg-muted/30 px-3 py-2 text-xs leading-relaxed">{c.dm_draft}</div>
+              {c.dm_draft_ko && <div className="mt-1 whitespace-pre-wrap rounded-xl border border-dashed border-border px-3 py-2 text-xs leading-relaxed">{c.dm_draft_ko}</div>}
+            </>
+          )}
+
+          <H3>대화 전체</H3>
+          <Conversation storeId={storeId} candidateId={c.id} />
+        </div>
+      </div>
     </div>
   );
 }
