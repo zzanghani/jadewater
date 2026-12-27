@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, cancelManagerMessage, previewManagerMessage, queueManagerMessage, reviewCandidates, loadSeedingOverview, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SeedingOverviewRow, type SettingsInput } from "@/app/(app)/seeding/actions";
 import { SeedingStoreCompare, SeedingSummary, SeedingTable } from "@/components/SeedingInsights";
-import { COUNTRY, LANG_NAME, PLATFORM, TRACK, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, COUNTRY_CHOICE_KEYS, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
+import { COUNTRY, LANG_NAME, PLATFORM, TRACK, trackBar, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, COUNTRY_CHOICE_KEYS, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
 import { upcomingHolidays } from "@/lib/seedingHolidays";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTarget, SeedingTerms } from "@/lib/types";
 
@@ -49,6 +49,8 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
   const [data, setData] = useState<SeedingData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("decide");
+  // 루키·크리에이터 골라 보기 — 아래 모든 탭에 함께 적용된다.
+  const [track, setTrack] = useState<"" | "rookie" | "creator">("");
   const [pending, start] = useTransition();
 
   const [tick, setTick] = useState(0);
@@ -80,7 +82,8 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
     };
   }, [storeId, tick]);
 
-  const c = data?.candidates ?? [];
+  const everyone = data?.candidates ?? [];
+  const c = track ? everyone.filter((x) => x.track === track) : everyone;
   const toDecide = c.filter((x) => x.status === "scheduled");
   const found = c.filter((x) => x.status === "found");
   const toConfirm = c.filter((x) => x.status === "dm_approved");
@@ -121,7 +124,7 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
     );
   }
   const myOverview = overview?.find((r) => r.storeId === storeId);
-  const detail = detailId ? c.find((x) => x.id === detailId) : null;
+  const detail = detailId ? everyone.find((x) => x.id === detailId) : null;
 
   return (
     <OpenDetail.Provider value={setDetailId}>
@@ -135,6 +138,8 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
       )}
       {error && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
       {myOverview && tab !== "settings" && tab !== "plan" && <SeedingSummary row={myOverview} onTodo={setTab} />}
+
+      {data && tab !== "settings" && tab !== "plan" && <TrackSwitch rows={everyone} value={track} onChange={setTrack} />}
 
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/30 p-1 text-xs">
         {tabs.map((t) => (
@@ -176,6 +181,45 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
   );
 }
 
+// 루키·크리에이터 갈래 고르기 — 두 갈래의 진행 숫자를 나란히 보여 주고, 누르면 그 갈래만 본다.
+function TrackSwitch({ rows, value, onChange }: { rows: SeedingCandidate[]; value: "" | "rookie" | "creator"; onChange: (v: "" | "rookie" | "creator") => void }) {
+  const stat = (k: "rookie" | "creator") => {
+    const r = rows.filter((x) => x.track === k);
+    return {
+      total: r.length,
+      sent: r.filter((x) => x.dm_sent_at).length,
+      replied: r.filter((x) => x.last_in_at).length,
+      agreed: r.filter((x) => ["agreed", "scheduled", "approved", "done"].includes(x.status)).length,
+    };
+  };
+  const card = (k: "rookie" | "creator", offer: string, on: string, off: string, dot: string) => {
+    const s = stat(k);
+    const active = value === k;
+    return (
+      <button type="button" onClick={() => onChange(active ? "" : k)} className={`flex-1 rounded-2xl border-2 p-3 text-left transition ${active ? on : off}`}>
+        <div className="flex items-center gap-1.5">
+          <span className={`h-2.5 w-2.5 rounded-full ${dot}`} />
+          <span className="text-sm font-bold">{TRACK[k].label}</span>
+          <span className="text-sm font-bold tabular-nums">{s.total}명</span>
+          {active && <span className="ml-auto rounded-full bg-foreground px-2 py-0.5 text-[10px] font-semibold text-white">이것만 보는 중 ✕</span>}
+        </div>
+        <div className="mt-0.5 text-[10px] text-muted">{offer}</div>
+        <div className="mt-2 grid grid-cols-3 gap-1 text-center text-[10px] text-muted">
+          <div><div className="text-sm font-semibold tabular-nums text-foreground">{s.sent}</div>DM 보냄</div>
+          <div><div className="text-sm font-semibold tabular-nums text-foreground">{s.replied}</div>답장{s.sent > 0 ? ` ${Math.round((s.replied / s.sent) * 100)}%` : ""}</div>
+          <div><div className="text-sm font-semibold tabular-nums text-foreground">{s.agreed}</div>합의</div>
+        </div>
+      </button>
+    );
+  };
+  return (
+    <div className="flex gap-2">
+      {card("creator", "검증된 조회수 · 식사권 + 현금 + 보너스", "border-violet-500 bg-violet-50", "border-violet-200 bg-card", "bg-violet-500")}
+      {card("rookie", "가능성 · 식사권 + 조회수 보너스", "border-sky-400 bg-sky-50", "border-sky-200 bg-card", "bg-sky-400")}
+    </div>
+  );
+}
+
 function Badge({ status }: { status: SeedingCandidateStatus }) {
   return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${TONE_CLASS[STATUS_TONE[status]]}`}>{STATUS_LABEL[status]}</span>;
 }
@@ -213,7 +257,7 @@ function Head({ c, noDetail }: { c: SeedingCandidate; noDetail?: boolean }) {
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 text-sm font-semibold">
           <span className={`rounded px-1 py-0.5 text-[9px] font-bold ${PLATFORM[c.platform]?.color ?? ""}`}>{PLATFORM[c.platform]?.short ?? c.platform}</span>
-          {c.track && <span title={TRACK[c.track].hint} className={`rounded px-1 py-0.5 text-[9px] font-bold ${TRACK[c.track].color}`}>{TRACK[c.track].label}</span>}
+          {c.track && <span title={TRACK[c.track].hint} className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${TRACK[c.track].color}`}>{TRACK[c.track].label}</span>}
           <Flag country={c.country} />
           <a href={PLATFORM[c.platform]?.profileUrl(c.ig_handle) ?? "#"} target="_blank" rel="noreferrer" className="truncate underline-offset-2 hover:underline">
             {c.platform === "xiaohongshu" ? c.display_name || c.ig_handle : `@${c.ig_handle}`}
@@ -361,6 +405,11 @@ function CandidateDetail({ storeId, c, targets, onClose, onChanged }: { storeId:
           </div>
           <button type="button" onClick={onClose} aria-label="닫기" className="h-8 w-8 shrink-0 rounded-full bg-muted/40 text-sm">✕</button>
         </div>
+        {c.track && (
+          <div className={`px-4 py-1.5 text-[11px] font-medium ${TRACK[c.track].color}`}>
+            <b>{TRACK[c.track].label}</b> · {TRACK[c.track].hint}
+          </div>
+        )}
         <div className="overflow-y-auto px-4 pb-6 pt-3">
           <div className="grid grid-cols-3 gap-1.5 md:grid-cols-6">
             <Stat label="팔로워" value={fmtNum(c.followers)} />
@@ -509,7 +558,7 @@ function DecideList({ storeId, rows, targets, onChanged, pending, start }: { sto
   return (
     <div className="flex flex-col gap-3">
       {rows.map((c) => (
-        <div key={c.id} className="rounded-2xl border border-purple-200 bg-card p-3">
+        <div key={c.id} className={`rounded-2xl border border-purple-200 bg-card p-3 ${trackBar(c)}`}>
           <Head c={c} />
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-xl bg-muted/30 p-2">
@@ -590,7 +639,7 @@ function ConfirmList({ storeId, rows, onChanged, pending, start }: { storeId: st
       </div>
       <p className="text-[11px] text-muted">아래 글이 그대로 나갑니다. 상대에게는 원문만 가고, 한국어는 확인용 번역이에요. <b>진행</b>을 눌러야 작업기가 보냅니다.</p>
       {rows.map((c) => (
-        <div key={c.id} className={`rounded-2xl border bg-card p-3 ${c.dm_confirmed_at ? "border-green-300" : "border-brand"}`}>
+        <div key={c.id} className={`rounded-2xl border bg-card p-3 ${c.dm_confirmed_at ? "border-green-300" : "border-brand"} ${trackBar(c)}`}>
           <Head c={c} />
           {!c.dm_draft ? (
             <p className="mt-2 rounded-xl bg-muted/30 px-3 py-3 text-xs text-muted">{err[c.id] ? err[c.id] : busy === c.id ? "초안 만드는 중…" : "초안 대기 중…"}{err[c.id] && <button type="button" className="ml-2 text-brand underline" onClick={() => rewrite(c.id)}>다시 쓰기</button>}</p>
@@ -638,7 +687,7 @@ function FoundList({ storeId, rows, requireApproval, onChanged, pending, start }
         </button>
       </div>
       {sorted.map((c) => (
-        <label key={c.id} className={`flex gap-3 rounded-2xl border bg-card p-3 ${sel.has(c.id) ? "border-brand" : "border-border"}`}>
+        <label key={c.id} className={`flex gap-3 rounded-2xl border bg-card p-3 ${sel.has(c.id) ? "border-brand" : "border-border"} ${trackBar(c)}`}>
           <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} className="mt-1 h-4 w-4" />
           <div className="min-w-0 flex-1">
             <Head c={c} />
@@ -691,7 +740,7 @@ function ProgressList({ storeId, rows, finished, targets, settings, onChanged, p
       </div>
       {list.length === 0 && <p className="rounded-xl border border-border bg-card px-3 py-6 text-center text-sm text-muted">{showFinished ? "끝난 건이 없어요." : "진행 중인 대화가 없어요."}</p>}
       {list.map((c) => (
-        <div key={c.id} className="rounded-2xl border border-border bg-card p-3">
+        <div key={c.id} className={`rounded-2xl border border-border bg-card p-3 ${trackBar(c)}`}>
           <Head c={c} />
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             {c.dm_sent_at && <span>DM {ago(c.dm_sent_at)}</span>}
