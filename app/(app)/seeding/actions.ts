@@ -72,6 +72,10 @@ export async function loadSeeding(storeId: string): Promise<{ ok: true; data: Se
       bonus_step_views: 0,
       bonus_step_krw: 0,
       bonus_total_cap_krw: 0,
+      fee_tier1_views: 15000,
+      fee_tier1_krw: 100000,
+      fee_tier2_views: 50000,
+      fee_tier2_krw: 300000,
       daily_dm_cap: 10,
       require_dm_approval: true,
       sender_account: "official",
@@ -122,6 +126,10 @@ export async function saveSeedingSettings(storeId: string, input: SettingsInput)
     bonus_step_views: n(input.bonus_step_views, 0, 1_000_000_000),
     bonus_step_krw: n(input.bonus_step_krw, 0, 10_000_000),
     bonus_total_cap_krw: n(input.bonus_total_cap_krw, 0, 1_000_000_000),
+    fee_tier1_views: n(input.fee_tier1_views, 0, 1_000_000_000),
+    fee_tier1_krw: n(input.fee_tier1_krw, 0, 10_000_000),
+    fee_tier2_views: n(input.fee_tier2_views, 0, 1_000_000_000),
+    fee_tier2_krw: n(input.fee_tier2_krw, 0, 10_000_000),
     daily_dm_cap: n(input.daily_dm_cap, 0, 100),
     require_dm_approval: !!input.require_dm_approval,
     sender_account: input.sender_account === "burner" ? ("burner" as const) : ("official" as const),
@@ -378,7 +386,7 @@ export async function loadSeedingOverview(storeIds: string[]): Promise<{ ok: tru
     const r = by.get(c.store_id);
     if (!r) continue;
     const t = c.agreed_terms ?? c.proposed_terms;
-    const base = (t?.meal_krw ?? 0) + ((t as { fee_krw?: number } | null | undefined)?.fee_krw ?? 0);
+    const base = (t?.meal_krw ?? 0) + (t?.fee_krw ?? 0);
     r.found++;
     if (c.dm_sent_at) r.dmSent++;
     if (c.last_in_at) r.replied++;
