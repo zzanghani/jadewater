@@ -105,6 +105,9 @@ export const TRACK: Record<"rookie" | "creator", { label: string; color: string;
   creator: { label: "크리에이터", color: "bg-violet-100 text-violet-800", hint: "검증된 조회수 — 식사권 + 현금 고정 보수 + 조회수 보너스" },
   rookie: { label: "루키", color: "bg-sky-100 text-sky-800", hint: "가능성 — 식사권 + 조회수 보너스(현금 없음)" },
 };
+/** 트랙을 한눈에 가르는 왼쪽 색 띠(카드·표 줄). */
+export const TRACK_BAR: Record<"rookie" | "creator", string> = { creator: "border-l-4 border-l-violet-500", rookie: "border-l-4 border-l-sky-400" };
+export const trackBar = (c: { track?: "rookie" | "creator" | null }) => (c.track ? TRACK_BAR[c.track] : "");
 
 /** 새 후보가 어느 트랙인지. 크리에이터 기준을 넘으면 creator, 아니고 루키 기준을 넘으면 rookie, 둘 다 아니면 null(받지 않는다). */
 export function trackFor(s: SeedingSettings, c: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views" | "followers">): "rookie" | "creator" | null {

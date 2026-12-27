@@ -3,7 +3,7 @@
 // 인플루언서 시딩 — 한눈에 보는 화면들: 단계별 현황 요약, 매장 비교 표, 전체 목록 표.
 import { useMemo, useState } from "react";
 import type { SeedingOverviewRow } from "@/app/(app)/seeding/actions";
-import { COUNTRY, PLATFORM, PLATFORM_KEYS, STATUS_LABEL, STATUS_TONE, TRACK, fmtKrw, fmtNum, medianViewsOf } from "@/lib/seeding";
+import { COUNTRY, PLATFORM, PLATFORM_KEYS, STATUS_LABEL, STATUS_TONE, TRACK, trackBar, fmtKrw, fmtNum, medianViewsOf } from "@/lib/seeding";
 import type { SeedingCandidate, SeedingCandidateStatus } from "@/lib/types";
 
 const TONE: Record<string, string> = {
@@ -206,7 +206,6 @@ const STATUS_ORDER: SeedingCandidateStatus[] = ["scheduled", "agreed", "negotiat
 export function SeedingTable({ rows, onOpen }: { rows: SeedingCandidate[]; onOpen: (id: string) => void }) {
   const [group, setGroup] = useState<Group>("all");
   const [platform, setPlatform] = useState("");
-  const [track, setTrack] = useState<"" | "rookie" | "creator">("");
   const [country, setCountry] = useState("");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "recent", dir: -1 });
@@ -229,13 +228,13 @@ export function SeedingTable({ rows, onOpen }: { rows: SeedingCandidate[]; onOpe
       }
     };
     return rows
-      .filter((c) => (!g.statuses || g.statuses.includes(c.status)) && (!track || c.track === track) && (!platform || c.platform === platform) && (!country || (c.country ?? "").toUpperCase() === country))
+      .filter((c) => (!g.statuses || g.statuses.includes(c.status)) && (!platform || c.platform === platform) && (!country || (c.country ?? "").toUpperCase() === country))
       .filter((c) => !needle || `${c.ig_handle} ${c.display_name ?? ""} ${c.bio ?? ""}`.toLowerCase().includes(needle))
       .sort((a, b) => {
         const x = val(a), y = val(b);
         return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
       });
-  }, [rows, group, platform, country, q, sort, track]);
+  }, [rows, group, platform, country, q, sort]);
 
   const head = (k: SortKey, label: string, left?: boolean) => (
     <th key={k} className={`whitespace-nowrap px-2 py-2 font-medium ${left ? "text-left" : "text-right"}`}>
@@ -261,11 +260,6 @@ export function SeedingTable({ rows, onOpen }: { rows: SeedingCandidate[]; onOpe
       </div>
       <div className="flex flex-wrap gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="아이디·이름·소개글 검색" className={`${sel} min-w-0 flex-1`} />
-        <select value={track} onChange={(e) => setTrack(e.target.value as "" | "rookie" | "creator")} className={sel}>
-          <option value="">루키·크리에이터 전체</option>
-          <option value="creator">크리에이터만 ({rows.filter((r) => r.track === "creator").length})</option>
-          <option value="rookie">루키만 ({rows.filter((r) => r.track === "rookie").length})</option>
-        </select>
         <select value={platform} onChange={(e) => setPlatform(e.target.value)} className={sel}>
           <option value="">플랫폼 전체</option>
           {PLATFORM_KEYS.map((p) => <option key={p} value={p}>{PLATFORM[p].label}</option>)}
@@ -293,7 +287,7 @@ export function SeedingTable({ rows, onOpen }: { rows: SeedingCandidate[]; onOpe
           <tbody>
             {shown.map((c) => (
               <tr key={c.id} onClick={() => onOpen(c.id)} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-muted/20">
-                <td className="max-w-[220px] px-2 py-2 text-left">
+                <td className={`max-w-[220px] px-2 py-2 text-left ${trackBar(c)}`}>
                   <div className="flex items-center gap-1.5">
                     <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${PLATFORM[c.platform]?.color ?? ""}`}>{PLATFORM[c.platform]?.short ?? c.platform}</span>
                     {c.track && <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${TRACK[c.track].color}`}>{TRACK[c.track].label}</span>}
