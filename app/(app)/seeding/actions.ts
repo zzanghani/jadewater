@@ -1,7 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { defaultTerms, draftSeedingMessage } from "@/lib/seeding";
+import { bonusFor, defaultTerms, draftSeedingMessage } from "@/lib/seeding";
 import { kstDateString } from "@/lib/date";
 import type { SeedingCandidate, SeedingMessage, SeedingSettings, SeedingTarget } from "@/lib/types";
 
@@ -330,4 +330,81 @@ export async function cancelDm(storeId: string, id: string, mode: "hold" | "back
   const { error } = await auth.supabase.from("seeding_candidates").update(patch).eq("store_id", storeId).eq("id", id).eq("status", "dm_approved");
   if (error) return { ok: false, error: error.message };
   return { ok: true };
+}
+
+/** 매장별 시딩 현황 요약 — 단계별 인원, 지금 할 일, 지원 금액, 조회수. 본인 권한 범위의 매장만. */
+export type SeedingOverviewRow = {
+  storeId: string;
+  enabled: boolean;
+  found: number; // 찾은 사람 전체
+  dmSent: number; // DM 보낸 사람
+  replied: number; // 답장 온 사람
+  agreed: number; // 조건 합의(일정 제안·진행 확정·완료 포함)
+  visited: number; // 방문
+  uploaded: number; // 업로드
+  todoDecide: number; // 결정 대기
+  todoConfirm: number; // 발송 전 확인
+  todoReview: number; // 새 후보 검토
+  inTalk: number; // 대화 중
+  uploadWaiting: number; // 방문했는데 업로드 전
+  spentKrw: number; // 업로드된 건의 지원 금액(식사권+고정 보수+조회수 보너스)
+  plannedKrw: number; // 진행 확정·업로드 전인 건의 예정 금액(식사권+고정 보수)
+  views: number; // 업로드 게시물 조회수 합
+  lastActivity: string | null;
+};
+
+export async function loadSeedingOverview(storeIds: string[]): Promise<{ ok: true; rows: SeedingOverviewRow[] } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "로그인이 필요합니다." };
+  const { data: p } = await supabase.from("profiles").select("role, store_id, department, status").eq("id", user.id).maybeSingle();
+  if (!p || p.status !== "approved" || p.department || p.role !== "owner") return { ok: false, error: "인플루언서 시딩을 볼 권한이 없어요." };
+  const ids = (p.store_id ? storeIds.filter((s) => s === p.store_id) : storeIds).slice(0, 30);
+  if (ids.length === 0) return { ok: true, rows: [] };
+
+  type Lite = Pick<SeedingCandidate, "store_id" | "status" | "dm_sent_at" | "dm_confirmed_at" | "last_in_at" | "visited_at" | "uploaded_at" | "upload_views" | "agreed_terms" | "proposed_terms" | "updated_at">;
+  const all: Lite[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await supabase
+      .from("seeding_candidates")
+      .select("store_id, status, dm_sent_at, dm_confirmed_at, last_in_at, visited_at, uploaded_at, upload_views, agreed_terms, proposed_terms, updated_at")
+      .in("store_id", ids)
+      .order("id")
+      .range(from, from + 999);
+    if (error) return { ok: false, error: error.message };
+    all.push(...((data ?? []) as Lite[]));
+    if (!data || data.length < 1000) break;
+  }
+  const { data: settings } = await supabase.from("seeding_settings").select("store_id, enabled").in("store_id", ids);
+  const enabledBy = new Map((settings ?? []).map((s) => [s.store_id, !!s.enabled]));
+
+  const blank = (storeId: string): SeedingOverviewRow => ({ storeId, enabled: enabledBy.get(storeId) ?? false, found: 0, dmSent: 0, replied: 0, agreed: 0, visited: 0, uploaded: 0, todoDecide: 0, todoConfirm: 0, todoReview: 0, inTalk: 0, uploadWaiting: 0, spentKrw: 0, plannedKrw: 0, views: 0, lastActivity: null });
+  const by = new Map(ids.map((id) => [id, blank(id)]));
+  for (const c of all) {
+    const r = by.get(c.store_id);
+    if (!r) continue;
+    const t = c.agreed_terms ?? c.proposed_terms;
+    const base = (t?.meal_krw ?? 0) + (t?.fee_krw ?? 0);
+    r.found++;
+    if (c.dm_sent_at) r.dmSent++;
+    if (c.last_in_at) r.replied++;
+    if (["agreed", "scheduled", "approved", "done"].includes(c.status)) r.agreed++;
+    if (c.visited_at) r.visited++;
+    if (c.uploaded_at) {
+      r.uploaded++;
+      r.views += c.upload_views ?? 0;
+      r.spentKrw += base + bonusFor(t, c.upload_views);
+    } else if (c.status === "approved") {
+      r.plannedKrw += base;
+      if (c.visited_at) r.uploadWaiting++;
+    }
+    if (c.status === "scheduled") r.todoDecide++;
+    if (c.status === "dm_approved" && !c.dm_confirmed_at) r.todoConfirm++;
+    if (c.status === "found") r.todoReview++;
+    if (["dm_sent", "negotiating", "agreed"].includes(c.status)) r.inTalk++;
+    if (c.status !== "found" && c.status !== "rejected" && (!r.lastActivity || c.updated_at > r.lastActivity)) r.lastActivity = c.updated_at;
+  }
+  return { ok: true, rows: ids.map((id) => by.get(id)!) };
 }
