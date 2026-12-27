@@ -378,7 +378,7 @@ export async function loadSeedingOverview(storeIds: string[]): Promise<{ ok: tru
     const r = by.get(c.store_id);
     if (!r) continue;
     const t = c.agreed_terms ?? c.proposed_terms;
-    const base = (t?.meal_krw ?? 0) + (t?.fee_krw ?? 0);
+    const base = (t?.meal_krw ?? 0) + ((t as { fee_krw?: number } | null | undefined)?.fee_krw ?? 0);
     r.found++;
     if (c.dm_sent_at) r.dmSent++;
     if (c.last_in_at) r.replied++;

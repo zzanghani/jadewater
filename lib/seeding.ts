@@ -338,6 +338,15 @@ ${fixNote}${input.stateNote ? `\n[지금 상황 — 반드시 지켜라] ${input
   }
 }
 
+/** 최근 영상 원자료(최대 10개)의 중앙값. 원자료가 6개 미만이면 평균값으로 대신한다. */
+export function medianViewsOf(c: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> | null | undefined): number | null {
+  if (!c) return null;
+  const v = (c.recent_reels ?? []).map((r) => r.views).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
+  if (v.length < 6) return c.avg_reel_views ?? null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+}
+
 /**
  * 사람이 한국어로 쓴 한마디를 상대 언어로 옮긴다(내용을 보태거나 빼지 않는다).
  * back_ko 는 옮긴 글을 다시 한국어로 풀어 쓴 것 — 보내기 전에 뜻이 맞는지 확인하는 용도. 실패하면 null.
