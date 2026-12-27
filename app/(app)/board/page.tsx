@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStoreContext } from "@/lib/store";
 import { daysSinceKST, kstDateTimeLabel } from "@/lib/date";
@@ -7,7 +8,7 @@ import BoardTopTabs from "@/components/BoardTopTabs";
 import Avatar from "@/components/Avatar";
 import { fetchAvatarUrlById } from "@/lib/avatar";
 import { flattenBoardBodyForPreview } from "@/lib/boardBody";
-import { NOTICE, WORK_CATEGORIES, ALL_CATEGORIES } from "@/lib/board";
+import { NOTICE, ALL_CATEGORIES } from "@/lib/board";
 import type { BoardCategory } from "@/lib/types";
 
 function timeAgoLabel(iso: string): string {
@@ -28,6 +29,8 @@ export default async function BoardPage({
   searchParams: Promise<{ category?: string; status?: string }>;
 }) {
   const { category: categoryParam, status: statusParam } = await searchParams;
+  // 하단 메뉴 '게시판'으로 들어오면 먼저 우리 매장 피드를 보여준다.
+  if (!categoryParam && !statusParam) redirect("/board/feed");
   const showDone = statusParam === "done";
 
   const supabase = await createClient();
@@ -110,17 +113,17 @@ export default async function BoardPage({
 
       <BoardTopTabs active={isWorkSection ? "work" : "notice"} statusSuffix={statusSuffix} employee={isEmployee} />
 
-      {isWorkSection && (
-        <div className="grid grid-cols-4 gap-2 rounded-2xl bg-card p-1.5">
-          {WORK_CATEGORIES.map((c) => (
+      {!isEmployee && (
+        <div className="grid grid-cols-5 gap-1 rounded-2xl bg-card p-1.5">
+          {ALL_CATEGORIES.map((c) => (
             <Link
               key={c}
               href={`/board?category=${encodeURIComponent(c)}${statusSuffix}`}
-              className={`rounded-xl py-2 text-center text-xs font-semibold transition-colors ${
-                category === c ? "bg-brand text-white shadow-sm" : "text-muted"
+              className={`whitespace-nowrap rounded-xl py-2 text-center text-[11px] font-semibold transition-colors ${
+                category === c ? "bg-foreground text-white shadow-sm" : "text-muted"
               }`}
             >
-              {c}
+              {c === NOTICE ? "공지" : c}
             </Link>
           ))}
         </div>

@@ -11,6 +11,18 @@ export const DEPARTMENT_LABELS: Record<Department, string> = {
   rnd: 'RnD',
 }
 
+// 우리 매장 피드 — praise=칭찬 카드(전 매장 공개), handover=오늘의 한마디(그 매장만)
+export type StoreFeedKind = 'praise' | 'handover'
+export type StoreFeedPost = {
+  id: string
+  store_id: string
+  kind: StoreFeedKind
+  author_id: string
+  target_id: string | null
+  body: string
+  created_at: string
+}
+
 // 업무(할 일) — 한 줄 + 담당자 + 기한. 끝내면 완료 보고 한 줄을 남긴다.
 export type WorkTaskStatus = 'todo' | 'doing' | 'done'
 export type WorkTaskRepeat = 'none' | 'weekly' | 'monthly'
@@ -1354,6 +1366,18 @@ export type Database = {
         Row: SeedingTarget
         Insert: Partial<SeedingTarget> & { store_id: string; name: string; peak_start: string }
         Update: Partial<SeedingTarget>
+        Relationships: []
+      }
+      store_feed: {
+        Row: StoreFeedPost
+        Insert: Partial<StoreFeedPost> & { store_id: string; kind: StoreFeedKind; author_id: string; body: string }
+        Update: Partial<StoreFeedPost>
+        Relationships: []
+      }
+      store_feed_likes: {
+        Row: { post_id: string; user_id: string; created_at: string }
+        Insert: { post_id: string; user_id: string }
+        Update: { post_id?: string; user_id?: string }
         Relationships: []
       }
       work_tasks: {
