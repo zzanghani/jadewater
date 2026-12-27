@@ -9,7 +9,8 @@ import type { SeedingCandidate, SeedingCandidateStatus, SeedingPlatform, Seeding
 
 // 맥미니 인플루언서 시딩 작업기가 부르는 API.
 //   GET  → 할 일: 켜진 매장의 검색 조건, DM 보낼 후보(dm_approved), 답장을 확인할 후보(dm_sent/negotiating/agreed),
-//          결정 뒤 안내를 보낼 후보(approved/declined 중 아직 안내 안 간 것), 오늘 남은 DM 수
+//          결정 뒤 안내를 보낼 후보(approved/declined 중 아직 안내 안 간 것), 오늘 남은 DM 수,
+//          사람이 직접 쓴 한마디(to_manual — text 를 그대로 보내고 sent 에 manual:true 로 보고)
 //   POST → found(후보 보고) / draft(보낼 글 받기, AI) / sent(보냈다) / incoming(상대 답 왔다 → AI 답 초안 반환)
 //          / status(상태 변경) / error
 // 인증: Vault cron_secret(맥미니 .env MACMINI_TOKEN) 또는 Vercel CRON_SECRET. 서비스 키는 이 라우트 밖에서 쓰지 않는다.
@@ -60,7 +61,9 @@ export async function GET(request: Request) {
   const ids = (settings ?? []).map((s) => s.store_id);
   if (ids.length === 0) return NextResponse.json({ stores: [] });
 
-  const [{ data: work }, { data: sentToday }, { data: targets }, { data: everyone }] = await Promise.all([
+  const [{ data: manual }, { data: work }, { data: sentToday }, { data: targets }, { data: everyone }] = await Promise.all([
+    // 사람이 직접 써서 보내기 대기에 올린 글 — 답장 확인보다 먼저 보낸다.
+    supabase.from("seeding_candidates").select("*").in("store_id", ids).not("manager_msg", "is", null).in("status", ["dm_sent", "negotiating", "agreed", "scheduled", "approved"]).order("manager_msg_at"),
     supabase
       .from("seeding_candidates")
       .select("*")
@@ -112,6 +115,7 @@ export async function GET(request: Request) {
       to_check: mine.filter((c) => ["dm_sent", "negotiating", "agreed", "scheduled", "approved"].includes(c.status)).map(slim),
       to_notice: needNotice.map(slim),
       to_followup: toFollowup.map(slim),
+      to_manual: (manual ?? []).filter((c) => c.store_id === s.store_id).map((c) => ({ ...slim(c), text: c.manager_msg as string, text_ko: c.manager_msg_ko ?? "" })),
       known_handles: knownHandles,
     };
   });
@@ -311,6 +315,13 @@ export async function POST(request: Request) {
       const ctx = await loadCtx(supabase, String(body.candidate_id ?? ""));
       if (!ctx) return NextResponse.json({ error: "candidate not found" }, { status: 404 });
       const now = new Date().toISOString();
+      // 사람이 직접 쓴 한마디를 보냈다 — 세워 둔 글 그대로 기록하고 대기를 비운다. 상태는 바꾸지 않는다.
+      if (body.manual === true) {
+        if (!ctx.c.manager_msg) return NextResponse.json({ ok: true, skipped: "대기 중인 글 없음" });
+        await supabase.from("seeding_messages").insert({ candidate_id: ctx.c.id, direction: "out", source: "manager", text: ctx.c.manager_msg, lang: ctx.c.language, translated_ko: ctx.c.manager_msg_ko, sent_at: now });
+        await supabase.from("seeding_candidates").update({ manager_msg: null, manager_msg_ko: null, manager_msg_at: null, manager_msg_by: null, last_message_at: now, updated_at: now }).eq("id", ctx.c.id);
+        return NextResponse.json({ ok: true });
+      }
       const text = String(body.text ?? "");
       if (text) {
         await supabase.from("seeding_messages").insert({ candidate_id: ctx.c.id, direction: "out", source: "ai", text, lang: ctx.c.language, translated_ko: typeof body.text_ko === "string" ? body.text_ko : null, sent_at: now });

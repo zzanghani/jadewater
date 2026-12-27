@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
-import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, reviewCandidates, loadSeedingOverview, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SeedingOverviewRow, type SettingsInput } from "@/app/(app)/seeding/actions";
+import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, cancelManagerMessage, previewManagerMessage, queueManagerMessage, reviewCandidates, loadSeedingOverview, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SeedingOverviewRow, type SettingsInput } from "@/app/(app)/seeding/actions";
 import { SeedingStoreCompare, SeedingSummary, SeedingTable } from "@/components/SeedingInsights";
 import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, COUNTRY_CHOICE_KEYS, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
 import { upcomingHolidays } from "@/lib/seedingHolidays";
@@ -169,7 +169,7 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
         <ProgressList storeId={storeId} rows={inProgress} finished={finished} targets={data.targets} settings={data.settings} onChanged={reload} pending={pending} start={start} />
       )}
       {detail && data && (
-        <CandidateDetail storeId={storeId} c={detail} targets={data.targets} onClose={() => setDetailId(null)} />
+        <CandidateDetail storeId={storeId} c={detail} targets={data.targets} onClose={() => setDetailId(null)} onChanged={reload} />
       )}
     </div>
     </OpenDetail.Provider>
@@ -257,7 +257,68 @@ function H3({ children }: { children: React.ReactNode }) {
 }
 
 // 한 사람 상세 — 프로필, 최근 영상별 조회수, 진행 이력, 조건, 대화 전체를 한 화면에.
-function CandidateDetail({ storeId, c, targets, onClose }: { storeId: string; c: SeedingCandidate; targets: SeedingTarget[]; onClose: () => void }) {
+// 대화에 직접 한마디 — 한국어로 쓰면 상대 언어로 옮겨 보여주고, 확인을 눌러야 작업기가 그 글 그대로 보낸다.
+function ManagerMessage({ storeId, c, onChanged }: { storeId: string; c: SeedingCandidate; onChanged: () => Promise<void> }) {
+  const [ko, setKo] = useState("");
+  const [preview, setPreview] = useState<{ text: string; back_ko: string; from: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  if (!["dm_sent", "negotiating", "agreed", "scheduled", "approved"].includes(c.status)) return null;
+  if (c.manager_msg) {
+    return (
+      <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="font-semibold">보내기 대기 중 · {ago(c.manager_msg_at)}</div>
+        <div className="mt-1 whitespace-pre-wrap">{c.manager_msg}</div>
+        {c.manager_msg_ko && c.manager_msg_ko !== c.manager_msg && <div className="mt-1 whitespace-pre-wrap border-t border-amber-200 pt-1 text-amber-800">{c.manager_msg_ko}</div>}
+        <div className="mt-2 flex items-center justify-between">
+          <span className="text-[10px]">작업기가 다음 발송 회차(10~21시 매시)에 이 글 그대로 보냅니다.</span>
+          <button type="button" disabled={pending} className="font-semibold underline disabled:opacity-50" onClick={() => start(async () => { const r = await cancelManagerMessage(storeId, c.id); if (!r.ok) setErr(r.error); await onChanged(); })}>
+            보내기 취소
+          </button>
+        </div>
+        {err && <p className="mt-1 text-red-600">{err}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 rounded-xl border border-border p-3">
+      <div className="text-xs font-semibold">직접 한마디 보내기</div>
+      <p className="mt-0.5 text-[10px] text-muted">한국어로 쓰시면 상대 언어로 옮겨 보여 드려요. 확인을 눌러야 나가고, 그 뒤 대화는 AI가 이 글을 읽고 이어 갑니다.</p>
+      <textarea value={ko} onChange={(e) => { setKo(e.target.value); setPreview(null); }} rows={3} maxLength={800} placeholder="예: 그 날짜는 예약이 꽉 차서 12일 저녁 7시는 어떠신가요?" className="mt-2 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm" />
+      {preview && preview.from === ko && (
+        <div className="mt-2 rounded-xl bg-muted/30 p-2 text-xs">
+          <div className="text-[10px] font-semibold text-muted">상대에게 나갈 글</div>
+          <div className="mt-0.5 whitespace-pre-wrap leading-relaxed">{preview.text}</div>
+          {preview.back_ko && preview.back_ko !== preview.text && (
+            <>
+              <div className="mt-2 text-[10px] font-semibold text-muted">위 글을 다시 한국어로 풀면 (뜻 확인용)</div>
+              <div className="mt-0.5 whitespace-pre-wrap leading-relaxed text-muted">{preview.back_ko}</div>
+            </>
+          )}
+        </div>
+      )}
+      {err && <p className="mt-1 text-[11px] text-red-600">{err}</p>}
+      <div className="mt-2 flex justify-end gap-2">
+        {preview && preview.from === ko ? (
+          <>
+            <button type="button" disabled={pending} onClick={() => start(async () => { setErr(null); const r = await previewManagerMessage(storeId, c.id, ko); if (r.ok) setPreview({ text: r.text, back_ko: r.back_ko, from: ko }); else setErr(r.error); })} className="h-9 rounded-xl border border-border px-3 text-xs font-semibold disabled:opacity-50">
+              다시 번역
+            </button>
+            <button type="button" disabled={pending} onClick={() => start(async () => { setErr(null); const r = await queueManagerMessage(storeId, c.id, preview.text, ko); if (!r.ok) return setErr(r.error); setKo(""); setPreview(null); await onChanged(); })} className="h-9 rounded-xl bg-brand px-4 text-xs font-semibold text-white disabled:opacity-50">
+              {pending ? "올리는 중…" : "이대로 보내기"}
+            </button>
+          </>
+        ) : (
+          <button type="button" disabled={pending || !ko.trim()} onClick={() => start(async () => { setErr(null); const r = await previewManagerMessage(storeId, c.id, ko); if (r.ok) setPreview({ text: r.text, back_ko: r.back_ko, from: ko }); else setErr(r.error); })} className="h-9 rounded-xl bg-foreground px-4 text-xs font-semibold text-white disabled:opacity-40">
+            {pending ? "번역 중…" : "번역해서 미리보기"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CandidateDetail({ storeId, c, targets, onClose, onChanged }: { storeId: string; c: SeedingCandidate; targets: SeedingTarget[]; onClose: () => void; onChanged: () => Promise<void> }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -389,7 +450,8 @@ function CandidateDetail({ storeId, c, targets, onClose }: { storeId: string; c:
           )}
 
           <H3>대화 전체</H3>
-          <Conversation storeId={storeId} candidateId={c.id} />
+          <Conversation key={c.last_message_at ?? "none"} storeId={storeId} candidateId={c.id} />
+          <ManagerMessage storeId={storeId} c={c} onChanged={onChanged} />
         </div>
       </div>
     </div>
@@ -416,7 +478,7 @@ function Conversation({ storeId, candidateId }: { storeId: string; candidateId: 
             </div>
           )}
           <div className="mt-1 text-[10px] text-muted">
-            {m.direction === "out" ? "우리" : "상대"} · {fmtDate(m.sent_at)}
+            {m.direction === "out" ? (m.source === "manager" ? "우리 (직접 씀)" : "우리") : "상대"} · {fmtDate(m.sent_at)}
           </div>
         </div>
       ))}
