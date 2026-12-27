@@ -97,7 +97,7 @@ export default async function BoardPage({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">{isEmployee ? "공지사항" : "게시판"}</h1>
+        <h1 className="text-lg font-bold">게시판</h1>
         {!isEmployee && (
           <Link
             href={`/board/new?category=${encodeURIComponent(category)}`}
@@ -108,9 +108,7 @@ export default async function BoardPage({
         )}
       </div>
 
-      {!isEmployee && (
-        <BoardTopTabs active={isWorkSection ? "work" : "notice"} statusSuffix={statusSuffix} />
-      )}
+      <BoardTopTabs active={isWorkSection ? "work" : "notice"} statusSuffix={statusSuffix} employee={isEmployee} />
 
       {isWorkSection && (
         <div className="grid grid-cols-4 gap-2 rounded-2xl bg-card p-1.5">
