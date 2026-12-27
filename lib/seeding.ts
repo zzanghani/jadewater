@@ -92,14 +92,44 @@ export function medianViewsOf(c: Pick<SeedingCandidate, "recent_reels" | "avg_re
 }
 
 /** 이 사람에게 줄 고정 보수(원) — 중앙값 조회수 구간으로 정한다. 해당 없으면 0. */
-export function feeFor(s: SeedingSettings, c: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> | null | undefined): number {
+export function feeFor(s: SeedingSettings, c: (Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> & { track?: SeedingCandidate["track"] }) | null | undefined): number {
+  // 루키 트랙은 현금 고정 보수가 없다(식사권 + 조회수 보너스만).
+  if (c?.track === "rookie") return 0;
   const m = medianViewsOf(c) ?? 0;
   if ((s.fee_tier2_krw ?? 0) > 0 && m >= (s.fee_tier2_views ?? 0) && (s.fee_tier2_views ?? 0) > 0) return s.fee_tier2_krw;
   if ((s.fee_tier1_krw ?? 0) > 0 && m >= (s.fee_tier1_views ?? 0) && (s.fee_tier1_views ?? 0) > 0) return s.fee_tier1_krw;
   return 0;
 }
 
-export function defaultTerms(s: SeedingSettings, c?: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> | null): SeedingTerms {
+export const TRACK: Record<"rookie" | "creator", { label: string; color: string; hint: string }> = {
+  creator: { label: "크리에이터", color: "bg-violet-100 text-violet-800", hint: "검증된 조회수 — 식사권 + 현금 고정 보수 + 조회수 보너스" },
+  rookie: { label: "루키", color: "bg-sky-100 text-sky-800", hint: "가능성 — 식사권 + 조회수 보너스(현금 없음)" },
+};
+
+/** 새 후보가 어느 트랙인지. 크리에이터 기준을 넘으면 creator, 아니고 루키 기준을 넘으면 rookie, 둘 다 아니면 null(받지 않는다). */
+export function trackFor(s: SeedingSettings, c: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views" | "followers">): "rookie" | "creator" | null {
+  const fol = c.followers ?? 0;
+  const avg = c.avg_reel_views ?? 0;
+  const med = medianViewsOf(c) ?? 0;
+  const within = (min: number, max: number) => fol >= (min ?? 0) && (!((max ?? 0) > 0) || fol <= max);
+  if (within(s.min_followers, s.max_followers) && avg >= (s.min_reel_views ?? 0) && med >= (s.min_median_views ?? 0)) return "creator";
+  if ((s.rookie_min_views ?? 0) > 0 && within(s.rookie_min_followers, s.rookie_max_followers) && avg >= s.rookie_min_views) return "rookie";
+  return null;
+}
+
+/** 작업기에 줄 '찾는 기준' — 두 트랙을 모두 덮는 넓은 범위(작업기는 넓게 찾아 올리고, 트랙은 서버가 나눈다). */
+export function searchSettings(s: SeedingSettings): SeedingSettings {
+  if (!((s.rookie_min_views ?? 0) > 0)) return s;
+  const noCap = !((s.max_followers ?? 0) > 0) || !((s.rookie_max_followers ?? 0) > 0);
+  return {
+    ...s,
+    min_followers: Math.min(s.min_followers ?? 0, s.rookie_min_followers ?? 0),
+    max_followers: noCap ? 0 : Math.max(s.max_followers, s.rookie_max_followers),
+    min_reel_views: Math.min(s.min_reel_views ?? 0, s.rookie_min_views),
+  };
+}
+
+export function defaultTerms(s: SeedingSettings, c?: (Pick<SeedingCandidate, "recent_reels" | "avg_reel_views"> & { track?: SeedingCandidate["track"] }) | null): SeedingTerms {
   return {
     fee_krw: c ? feeFor(s, c) || null : null,
     meal_krw: s.offer_meal_krw,
