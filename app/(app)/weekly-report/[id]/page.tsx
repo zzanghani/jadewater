@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStoreContext } from "@/lib/store";
 import { weekRangeLabel } from "@/lib/date";
+import WeeklyTasksCard from "@/components/WeeklyTasksCard";
 
 function ReportSection({
   icon,
@@ -83,6 +84,7 @@ export default async function WeeklyReportDetailPage({
       </div>
 
       <ReportSection icon="🎯" label="주간목표" items={report.goals} />
+      <WeeklyTasksCard supabase={supabase} storeId={report.store_id} weekStart={report.week_start} />
       <ReportSection icon="👥" label="HR - 진행상황" items={report.hr_items} />
 
       <section className="rounded-2xl border border-border bg-card p-4">

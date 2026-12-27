@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { assignWorkTask, createWorkTask, deleteWorkTask, setWorkTaskStatus } from "@/app/(app)/board/tasks/actions";
+import TaskPasteImport from "@/components/TaskPasteImport";
 import type { WorkTask, WorkTaskRepeat } from "@/lib/types";
 
 type Member = { id: string; name: string; manager: boolean };
@@ -119,6 +120,8 @@ export default function WorkTasksClient({ storeId, storeName, me, open, done, me
         </div>
         {me.staff && <p className="mt-2 text-[10px] text-muted">담당자를 비워 두고 올리면 지점장이 담당자를 정해요.</p>}
       </form>
+
+      <TaskPasteImport storeId={storeId} members={members} me={me} />
 
       {error && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
 

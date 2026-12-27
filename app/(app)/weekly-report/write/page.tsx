@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getStoreContext } from "@/lib/store";
 import { weekDatesKST, weekRangeLabel } from "@/lib/date";
 import WeeklyReportForm from "@/components/WeeklyReportForm";
+import WeeklyTasksCard from "@/components/WeeklyTasksCard";
 
 export default async function WeeklyReportWritePage({
   searchParams,
@@ -34,6 +35,8 @@ export default async function WeeklyReportWritePage({
       >
         <span aria-hidden>←</span> 목록으로
       </Link>
+
+      <WeeklyTasksCard supabase={supabase} storeId={storeId} weekStart={weekStart} />
 
       <WeeklyReportForm
         storeId={storeId}
