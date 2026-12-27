@@ -75,7 +75,7 @@ export async function loadSeeding(storeId: string): Promise<{ ok: true; data: Se
       fee_tier1_views: 15000,
       fee_tier1_krw: 100000,
       fee_tier2_views: 50000,
-      fee_tier2_krw: 300000,
+      fee_tier2_krw: 200000,
       daily_dm_cap: 10,
       require_dm_approval: true,
       sender_account: "official",
