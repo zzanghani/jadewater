@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { sendPush } from "@/lib/webpush";
 import { kstDateString } from "@/lib/date";
-import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, medianViewsOf, planFor, ymd, type DraftStage } from "@/lib/seeding";
+import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, planFor, searchSettings, trackFor, ymd, type DraftStage } from "@/lib/seeding";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingPlatform, SeedingReel, SeedingSettings, SeedingTerms } from "@/lib/types";
 
 // 맥미니 인플루언서 시딩 작업기가 부르는 API.
@@ -106,10 +106,12 @@ export async function GET(request: Request) {
     return {
       store_id: s.store_id,
       store_name: storeName.get(s.store_id) ?? "매장",
-      settings: s,
+      // 작업기는 두 트랙을 덮는 넓은 기준으로 찾아 올리고, 트랙은 서버가 나눈다.
+      settings: searchSettings(s),
       dm_remaining_today: Math.max(0, s.daily_dm_cap - (sentCount.get(s.store_id) ?? 0)),
       // 'DM 전 승인'이 켜진 매장은 지점장이 초안을 확인하고 '진행'을 누른 후보만 보낸다.
-      to_dm: mine.filter((c) => c.status === "dm_approved" && (!s.require_dm_approval || (c.dm_confirmed_at && c.dm_draft))).map(slim),
+      // 크리에이터를 먼저 보내고 남는 자리를 루키가 쓴다.
+      to_dm: mine.filter((c) => c.status === "dm_approved" && (!s.require_dm_approval || (c.dm_confirmed_at && c.dm_draft))).sort((a, b) => Number(b.track === "creator") - Number(a.track === "creator")).map(slim),
       awaiting_confirm: mine.filter((c) => c.status === "dm_approved" && s.require_dm_approval && !(c.dm_confirmed_at && c.dm_draft)).length,
       // 방문 날짜가 잡힌 뒤(지점장 확인 대기·확정)에도 상대가 말을 걸 수 있다(일정 변경·질문) — 계속 확인한다.
       to_check: mine.filter((c) => ["dm_sent", "negotiating", "agreed", "scheduled", "approved"].includes(c.status)).map(slim),
@@ -258,9 +260,9 @@ export async function POST(request: Request) {
           await supabase.from("seeding_candidates").update(fields).eq("id", existing.id);
           updated++;
         } else {
-          // 새 후보는 평균·중앙값 기준을 둘 다 넘어야 받는다(작업기가 평균만 보고 올린 사람을 여기서 한 번 더 거른다).
-          const med = medianViewsOf({ recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null }) ?? 0;
-          if ((it.avg_reel_views ?? 0) < (s.min_reel_views ?? 0) || med < (s.min_median_views ?? 0)) {
+          // 새 후보는 크리에이터·루키 어느 한 트랙의 기준을 넘어야 받는다(작업기는 넓게 찾아 올리고 여기서 나눈다).
+          const track = trackFor(s, { recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null, followers: it.followers ?? null });
+          if (!track) {
             skipped++;
             continue;
           }
@@ -269,9 +271,10 @@ export async function POST(request: Request) {
             platform,
             ig_handle: handle,
             ...fields,
+            track,
             // 지점장 승인이 필요 없으면 바로 발송 대기로.
             status: s.require_dm_approval ? "found" : "dm_approved",
-            proposed_terms: defaultTerms(s, { recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null }),
+            proposed_terms: defaultTerms(s, { recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null, track }),
           });
           if (!error) inserted++;
         }

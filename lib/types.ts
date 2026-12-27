@@ -872,6 +872,10 @@ export type SeedingSettings = {
   min_reel_views: number
   // 최근 영상 10개 중앙값의 최소(0이면 보지 않음) — 평균과 둘 다 넘어야 새 후보로 받는다
   min_median_views: number
+  // 루키 트랙 기준(식사권+조회수 보너스만). rookie_min_views 가 0이면 루키 트랙을 쓰지 않는다
+  rookie_min_followers: number
+  rookie_max_followers: number
+  rookie_min_views: number
   countries: string[]
   // 국내 지역 대상: 소개글·게시글에 이 단어가 있는 계정만. 비어 있으면 조건 없음
   local_keywords: string[]
@@ -985,6 +989,8 @@ export type SeedingCandidate = {
   upload_views: number | null
   followup_at: string | null
   // 사람이 직접 보내려고 세워 둔 글(상대 언어·한국어 원문). 작업기가 보내면 비운다
+  // 투트랙: creator=검증된 크리에이터(현금 고정 보수 대상), rookie=가능성을 보는 루키(식사권+보너스만). 예전 후보는 null 일 수 있다
+  track: 'rookie' | 'creator' | null
   manager_msg: string | null
   manager_msg_ko: string | null
   manager_msg_at: string | null

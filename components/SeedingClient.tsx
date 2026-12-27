@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import { assignTarget, cancelDm, confirmDm, createTarget, prepareDmDraft, decideCandidate, loadMessages, loadSeeding, markNoShow, markUploaded, markVisited, cancelManagerMessage, previewManagerMessage, queueManagerMessage, reviewCandidates, loadSeedingOverview, saveSeedingSettings, setTargetStatus, type LeadStat, type SeedingData, type SeedingOverviewRow, type SettingsInput } from "@/app/(app)/seeding/actions";
 import { SeedingStoreCompare, SeedingSummary, SeedingTable } from "@/components/SeedingInsights";
-import { COUNTRY, LANG_NAME, PLATFORM, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, COUNTRY_CHOICE_KEYS, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
+import { COUNTRY, LANG_NAME, PLATFORM, TRACK, PLATFORM_KEYS, SCOPE_LABEL, bonusFor, bonusLabel, STATUS_LABEL, STATUS_TONE, COUNTRY_CHOICE_KEYS, TARGET_COUNTRIES, daysUntil, fmtKrw, fmtNum, planFor, urgency, ymd, type Plan, type Urgency } from "@/lib/seeding";
 import { upcomingHolidays } from "@/lib/seedingHolidays";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingMessage, SeedingTarget, SeedingTerms } from "@/lib/types";
 
@@ -213,6 +213,7 @@ function Head({ c, noDetail }: { c: SeedingCandidate; noDetail?: boolean }) {
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 text-sm font-semibold">
           <span className={`rounded px-1 py-0.5 text-[9px] font-bold ${PLATFORM[c.platform]?.color ?? ""}`}>{PLATFORM[c.platform]?.short ?? c.platform}</span>
+          {c.track && <span title={TRACK[c.track].hint} className={`rounded px-1 py-0.5 text-[9px] font-bold ${TRACK[c.track].color}`}>{TRACK[c.track].label}</span>}
           <Flag country={c.country} />
           <a href={PLATFORM[c.platform]?.profileUrl(c.ig_handle) ?? "#"} target="_blank" rel="noreferrer" className="truncate underline-offset-2 hover:underline">
             {c.platform === "xiaohongshu" ? c.display_name || c.ig_handle : `@${c.ig_handle}`}
@@ -957,6 +958,14 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
 
       <section className="rounded-2xl border border-border bg-card p-3">
         <h3 className="mb-2 text-sm font-semibold">누구를 찾을까</h3>
+        <p className="mb-2 text-[10px] text-muted">두 갈래로 찾아요. <b className="text-violet-700">크리에이터</b>는 조회수가 검증된 사람(식사권 + 현금 고정 보수 + 조회수 보너스), <b className="text-sky-700">루키</b>는 가능성을 보는 사람(식사권 + 조회수 보너스만)이에요. 크리에이터 기준을 넘으면 크리에이터, 아니면 루키 기준으로 봅니다.</p>
+        <div className="mb-1 text-[11px] font-semibold text-sky-700">루키</div>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <Field label="팔로워 최소"><input inputMode="numeric" value={(f.rookie_min_followers ?? 0).toLocaleString("ko-KR")} onChange={num("rookie_min_followers")} className={inputCls} /></Field>
+          <Field label="팔로워 최대" hint="0이면 상한 없음"><input inputMode="numeric" value={(f.rookie_max_followers ?? 0).toLocaleString("ko-KR")} onChange={num("rookie_max_followers")} className={inputCls} /></Field>
+          <Field label="릴스 평균 조회수 최소" hint="0이면 루키는 찾지 않아요"><input inputMode="numeric" value={(f.rookie_min_views ?? 0).toLocaleString("ko-KR")} onChange={num("rookie_min_views")} className={inputCls} /></Field>
+        </div>
+        <div className="mb-1 text-[11px] font-semibold text-violet-700">크리에이터</div>
         <div className="grid grid-cols-2 gap-2">
           <Field label="팔로워 최소"><input inputMode="numeric" value={f.min_followers.toLocaleString("ko-KR")} onChange={num("min_followers")} className={inputCls} /></Field>
           <Field label="팔로워 최대" hint="0이면 상한 없음. 식사권만으로 오는 건 보통 1만 이하"><input inputMode="numeric" value={(f.max_followers ?? 0).toLocaleString("ko-KR")} onChange={num("max_followers")} className={inputCls} /></Field>
