@@ -15,7 +15,7 @@ export default function BoardTopTabs({
   const all = [
     { key: "feed", label: "우리 매장", href: "/board/feed" },
     { key: "tasks", label: "할 일", href: "/board/tasks" },
-    { key: "board", label: employee ? "공지사항" : "공지·업무", href: `/board?category=${encodeURIComponent(NOTICE)}${statusSuffix}` },
+    { key: "board", label: "공지사항", href: `/board?category=${encodeURIComponent(NOTICE)}${statusSuffix}` },
     { key: "weekly", label: "주간보고", href: "/weekly-report" },
   ] as const;
   const tabs = employee ? all.filter((t) => t.key !== "weekly") : all;

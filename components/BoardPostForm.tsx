@@ -11,19 +11,15 @@ type UploadedFile = { path: string; fileName: string };
 
 const HAS_RICH_CONTENT = /[▶]|!\[.*\]\(.*\)|\[📎|^\|.*\|$/m;
 
-const NOTICE: BoardCategory = "공지사항";
-const WORK_CATEGORIES: BoardCategory[] = ["마케팅", "운영HR", "디자인", "R&D"];
 
 type Profile = { id: string; name: string };
 
 export default function BoardPostForm({
   profiles,
   defaultCategory,
-  isMaster,
 }: {
   profiles: Profile[];
   defaultCategory: BoardCategory;
-  isMaster: boolean;
 }) {
   const [state, formAction, pending] = useActionState<BoardFormState, FormData>(
     createBoardPost,
@@ -34,7 +30,7 @@ export default function BoardPostForm({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [followerIds, setFollowerIds] = useState<string[]>([]);
-  const [category, setCategory] = useState<BoardCategory>(defaultCategory);
+  const category = defaultCategory;
   const [bodyPreview, setBodyPreview] = useState("");
   const [urlByPath, setUrlByPath] = useState<Record<string, string>>({});
 
@@ -73,39 +69,7 @@ export default function BoardPostForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5 text-sm font-medium">
-        카테고리
-        <input type="hidden" name="category" value={category} />
-        {isMaster && (
-          <button
-            type="button"
-            onClick={() => setCategory(NOTICE)}
-            className={`rounded-xl py-2 text-center text-xs font-semibold transition-colors ${
-              category === NOTICE
-                ? "bg-brand text-white shadow-sm"
-                : "border border-border bg-card text-muted"
-            }`}
-          >
-            공지사항
-          </button>
-        )}
-        <div className="grid grid-cols-4 gap-2">
-          {WORK_CATEGORIES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setCategory(c)}
-              className={`rounded-xl py-2 text-center text-xs font-semibold transition-colors ${
-                category === c
-                  ? "bg-brand text-white shadow-sm"
-                  : "border border-border bg-card text-muted"
-              }`}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-      </div>
+      <input type="hidden" name="category" value={category} />
 
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         제목
