@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { sendPush } from "@/lib/webpush";
 import { kstDateString } from "@/lib/date";
-import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, planFor, searchSettings, trackFor, ymd, type DraftStage } from "@/lib/seeding";
+import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, isTwoTrack, langForCountry, planFor, searchSettings, trackFor, ymd, type DraftStage } from "@/lib/seeding";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingPlatform, SeedingReel, SeedingSettings, SeedingTerms } from "@/lib/types";
 
 // 맥미니 인플루언서 시딩 작업기가 부르는 API.
@@ -261,8 +261,10 @@ export async function POST(request: Request) {
           updated++;
         } else {
           // 새 후보는 크리에이터·루키 어느 한 트랙의 기준을 넘어야 받는다(작업기는 넓게 찾아 올리고 여기서 나눈다).
-          const track = trackFor(s, { recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null, followers: it.followers ?? null });
-          if (!track) {
+          const fit = trackFor(s, { recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null, followers: it.followers ?? null });
+          // 투트랙을 쓰지 않는 매장은 기준 하나로만 거르고 트랙 표시는 비워 둔다.
+          const track = isTwoTrack(s) ? fit : null;
+          if (!fit) {
             skipped++;
             continue;
           }

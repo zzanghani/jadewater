@@ -109,6 +109,9 @@ export const TRACK: Record<"rookie" | "creator", { label: string; color: string;
 export const TRACK_BAR: Record<"rookie" | "creator", string> = { creator: "border-l-4 border-l-violet-500", rookie: "border-l-4 border-l-sky-400" };
 export const trackBar = (c: { track?: "rookie" | "creator" | null }) => (c.track ? TRACK_BAR[c.track] : "");
 
+/** 이 매장이 투트랙을 쓰는가(루키 기준이 켜져 있는가). 아니면 예전처럼 기준 하나로 찾고 트랙 표시를 붙이지 않는다. */
+export const isTwoTrack = (s: Pick<SeedingSettings, "rookie_min_views">) => (s.rookie_min_views ?? 0) > 0;
+
 /** 새 후보가 어느 트랙인지. 크리에이터 기준을 넘으면 creator, 아니고 루키 기준을 넘으면 rookie, 둘 다 아니면 null(받지 않는다). */
 export function trackFor(s: SeedingSettings, c: Pick<SeedingCandidate, "recent_reels" | "avg_reel_views" | "followers">): "rookie" | "creator" | null {
   const fol = c.followers ?? 0;

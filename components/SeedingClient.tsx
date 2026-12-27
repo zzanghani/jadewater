@@ -139,7 +139,7 @@ export default function SeedingClient({ stores, defaultStoreId }: { stores: Stor
       {error && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
       {myOverview && tab !== "settings" && tab !== "plan" && <SeedingSummary row={myOverview} onTodo={setTab} />}
 
-      {data && tab !== "settings" && tab !== "plan" && <TrackSwitch rows={everyone} value={track} onChange={setTrack} />}
+      {data && tab !== "settings" && tab !== "plan" && everyone.some((x) => x.track) && <TrackSwitch rows={everyone} value={track} onChange={setTrack} />}
 
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/30 p-1 text-xs">
         {tabs.map((t) => (
