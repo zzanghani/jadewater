@@ -11,6 +11,26 @@ export const DEPARTMENT_LABELS: Record<Department, string> = {
   rnd: 'RnD',
 }
 
+// 업무(할 일) — 한 줄 + 담당자 + 기한. 끝내면 완료 보고 한 줄을 남긴다.
+export type WorkTaskStatus = 'todo' | 'doing' | 'done'
+export type WorkTaskRepeat = 'none' | 'weekly' | 'monthly'
+export type WorkTask = {
+  id: string
+  store_id: string
+  title: string
+  note: string | null
+  assignee_id: string | null
+  created_by: string
+  due_date: string | null
+  repeat: WorkTaskRepeat
+  status: WorkTaskStatus
+  done_note: string | null
+  done_at: string | null
+  done_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type Profile = {
   id: string
   email: string
@@ -1334,6 +1354,12 @@ export type Database = {
         Row: SeedingTarget
         Insert: Partial<SeedingTarget> & { store_id: string; name: string; peak_start: string }
         Update: Partial<SeedingTarget>
+        Relationships: []
+      }
+      work_tasks: {
+        Row: WorkTask
+        Insert: Partial<WorkTask> & { store_id: string; title: string; created_by: string }
+        Update: Partial<WorkTask>
         Relationships: []
       }
       seeding_messages: {
