@@ -870,6 +870,8 @@ export type SeedingSettings = {
   // 한국 거주 외국인(교환학생·유학생) 우선
   prefer_kr_residents: boolean
   min_reel_views: number
+  // 최근 영상 10개 중앙값의 최소(0이면 보지 않음) — 평균과 둘 다 넘어야 새 후보로 받는다
+  min_median_views: number
   countries: string[]
   // 국내 지역 대상: 소개글·게시글에 이 단어가 있는 계정만. 비어 있으면 조건 없음
   local_keywords: string[]

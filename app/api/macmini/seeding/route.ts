@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { sendPush } from "@/lib/webpush";
 import { kstDateString } from "@/lib/date";
-import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, planFor, ymd, type DraftStage } from "@/lib/seeding";
+import { clampTerms, defaultTerms, draftSeedingMessage, fmtKrw, langForCountry, medianViewsOf, planFor, ymd, type DraftStage } from "@/lib/seeding";
 import type { SeedingCandidate, SeedingCandidateStatus, SeedingPlatform, SeedingReel, SeedingSettings, SeedingTerms } from "@/lib/types";
 
 // 맥미니 인플루언서 시딩 작업기가 부르는 API.
@@ -232,6 +232,7 @@ export async function POST(request: Request) {
       if (!s) return NextResponse.json({ error: "settings not found" }, { status: 404 });
       let inserted = 0;
       let updated = 0;
+      let skipped = 0;
       for (const it of items) {
         const handle = String(it.ig_handle ?? "").replace(/^@/, "").trim().toLowerCase();
         if (!handle) continue;
@@ -257,6 +258,12 @@ export async function POST(request: Request) {
           await supabase.from("seeding_candidates").update(fields).eq("id", existing.id);
           updated++;
         } else {
+          // 새 후보는 평균·중앙값 기준을 둘 다 넘어야 받는다(작업기가 평균만 보고 올린 사람을 여기서 한 번 더 거른다).
+          const med = medianViewsOf({ recent_reels: it.recent_reels ?? null, avg_reel_views: it.avg_reel_views ?? null }) ?? 0;
+          if ((it.avg_reel_views ?? 0) < (s.min_reel_views ?? 0) || med < (s.min_median_views ?? 0)) {
+            skipped++;
+            continue;
+          }
           const { error } = await supabase.from("seeding_candidates").insert({
             store_id: storeId,
             platform,
@@ -277,7 +284,7 @@ export async function POST(request: Request) {
           url: "/seeding",
         });
       }
-      return NextResponse.json({ ok: true, inserted, updated });
+      return NextResponse.json({ ok: true, inserted, updated, skipped });
     }
 
     // 보낼 글을 받는다 (첫 DM, 또는 결정 뒤 안내). 작업기는 이 글을 보낸 뒤 sent 로 보고한다.

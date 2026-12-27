@@ -961,6 +961,7 @@ function SettingsForm({ storeId, initial, onSaved }: { storeId: string; initial:
           <Field label="팔로워 최소"><input inputMode="numeric" value={f.min_followers.toLocaleString("ko-KR")} onChange={num("min_followers")} className={inputCls} /></Field>
           <Field label="팔로워 최대" hint="0이면 상한 없음. 식사권만으로 오는 건 보통 1만 이하"><input inputMode="numeric" value={(f.max_followers ?? 0).toLocaleString("ko-KR")} onChange={num("max_followers")} className={inputCls} /></Field>
           <Field label="릴스 평균 조회수 최소" hint="최근 영상 10개(고정 영상 제외)의 평균"><input inputMode="numeric" value={f.min_reel_views.toLocaleString("ko-KR")} onChange={num("min_reel_views")} className={inputCls} /></Field>
+          <Field label="릴스 중앙값 조회수 최소" hint="최근 영상 10개의 중앙값. 평균과 둘 다 넘어야 후보로 받아요(0이면 보지 않음)"><input inputMode="numeric" value={(f.min_median_views ?? 0).toLocaleString("ko-KR")} onChange={num("min_median_views")} className={inputCls} /></Field>
         </div>
         <label className="mt-2 flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!f.prefer_kr_residents} onChange={(e) => setF((s) => ({ ...s, prefer_kr_residents: e.target.checked }))} /><span>한국에 사는 외국인(교환학생·유학생·거주자) 우선<span className="block text-[10px] text-muted">소개글에 “유학·교환학생·한국 거주” 같은 말이 있으면 표시하고 위로 올려요. 소개글에 안 적은 사람은 못 알아봅니다.</span></span></label>
         <div className="mt-2 text-xs font-medium">국가 (DM 언어는 국가에 맞춰 자동)</div>
