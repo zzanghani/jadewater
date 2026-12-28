@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import AssigneeOptions from "@/components/AssigneeOptions";
 import { useRouter } from "next/navigation";
 import { createWorkTasksBulk, extractTasksFromChat } from "@/app/(app)/board/tasks/actions";
 
 type Row = { key: number; on: boolean; title: string; assigneeId: string; dueDate: string; who: string | null };
 
 // 카톡 대화를 붙여 넣으면 AI가 할 일을 뽑아 준다 → 고르고 고친 뒤 한 번에 올린다.
-export default function TaskPasteImport({ storeId, members, me }: { storeId: string; members: { id: string; name: string }[]; me: { id: string; staff: boolean } }) {
+export default function TaskPasteImport({ storeId, members, me }: { storeId: string; members: { id: string; name: string; group?: string }[]; me: { id: string; staff: boolean } }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
@@ -89,11 +90,7 @@ export default function TaskPasteImport({ storeId, members, me }: { storeId: str
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
                   <select value={r.assigneeId} onChange={(e) => patch(r.key, { assigneeId: e.target.value })} aria-label="담당자" className="h-8 rounded-lg border border-border bg-background px-2 text-[11px]">
                     <option value="">담당자 미정</option>
-                    {assignable.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.id === me.id ? `나 (${m.name})` : m.name}
-                      </option>
-                    ))}
+                    <AssigneeOptions members={assignable} meId={me.id} />
                   </select>
                   <input type="date" value={r.dueDate} onChange={(e) => patch(r.key, { dueDate: e.target.value })} aria-label="기한" className="h-8 rounded-lg border border-border bg-background px-2 text-[11px]" />
                   {r.who && !r.assigneeId && <span className="text-[10px] text-amber-700">대화에서는 “{r.who}” — 담당자를 골라 주세요</span>}

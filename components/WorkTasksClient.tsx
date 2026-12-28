@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import AssigneeOptions from "@/components/AssigneeOptions";
 import { useRouter } from "next/navigation";
 import { assignWorkTask, createWorkTask, deleteWorkTask, setWorkTaskStatus } from "@/app/(app)/board/tasks/actions";
 import TaskPasteImport from "@/components/TaskPasteImport";
 import type { WorkTask, WorkTaskRepeat } from "@/lib/types";
 
-type Member = { id: string; name: string; manager: boolean };
+type Member = { id: string; name: string; manager: boolean; group?: string };
 type View = "mine" | "asked" | "all" | "done";
 
 const REPEAT_LABEL: Record<WorkTaskRepeat, string> = { none: "반복 없음", weekly: "매주", monthly: "매월" };
@@ -29,7 +30,7 @@ function dueText(due: string | null, today: string): { text: string; tone: "late
 }
 const DUE_TONE = { late: "bg-red-50 text-red-700", today: "bg-amber-100 text-amber-800", soon: "bg-muted/40 text-muted", none: "bg-muted/20 text-muted" } as const;
 
-export default function WorkTasksClient({ storeId, storeName, me, open, done, members, names, today }: { storeId: string; storeName: string; me: { id: string; staff: boolean }; open: WorkTask[]; done: WorkTask[]; members: Member[]; names: Record<string, string>; today: string }) {
+export default function WorkTasksClient({ storeId, storeName, me, open, done, members, names, storeNames, today }: { storeId: string; storeName: string; me: { id: string; staff: boolean }; open: WorkTask[]; done: WorkTask[]; members: Member[]; names: Record<string, string>; storeNames?: Record<string, string>; today: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [view, setView] = useState<View>("mine");
@@ -95,11 +96,7 @@ export default function WorkTasksClient({ storeId, storeName, me, open, done, me
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
           <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="담당자" className="h-9 rounded-xl border border-border bg-background px-2">
             <option value="">담당자 미정</option>
-            {assignable.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.id === me.id ? `나 (${m.name})` : m.name}
-              </option>
-            ))}
+            <AssigneeOptions members={assignable} meId={me.id} />
           </select>
           {dueChips.map(([v, label]) => (
             <button key={label} type="button" onClick={() => setDue(v)} className={`h-9 rounded-full px-3 font-medium ${due === v ? "bg-foreground text-white" : "bg-muted/40 text-muted"}`}>
@@ -174,7 +171,7 @@ export default function WorkTasksClient({ storeId, storeName, me, open, done, me
                     {isDone ? "✓" : "◐"}
                   </button>
                   <div className="min-w-0 flex-1">
-                    <div className={`text-sm font-semibold leading-snug ${isDone ? "text-muted line-through" : ""}`}>{t.title}</div>
+                    <div className={`text-sm font-semibold leading-snug ${isDone ? "text-muted line-through" : ""}`}>{t.title}{t.store_id !== storeId && storeNames?.[t.store_id] ? <span className="ml-1.5 rounded-full bg-muted/40 px-1.5 py-0.5 align-middle text-[10px] font-medium text-muted">{storeNames[t.store_id]}</span> : null}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className={`rounded-full px-2 py-0.5 font-semibold ${t.assignee_id ? "bg-brand-light text-brand-dark" : "bg-amber-50 text-amber-800"}`}>{name(t.assignee_id)}</span>
                       {!isDone && <span className={`rounded-full px-2 py-0.5 font-medium ${DUE_TONE[d.tone]}`}>{d.text}</span>}
@@ -222,11 +219,7 @@ export default function WorkTasksClient({ storeId, storeName, me, open, done, me
                         담당자
                         <select value={t.assignee_id ?? ""} disabled={pending} onChange={(e) => run(() => assignWorkTask(t.id, e.target.value || null))} className="h-7 rounded-lg border border-border bg-background px-1.5">
                           <option value="">미정</option>
-                          {members.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.id === me.id ? "나" : m.name}
-                            </option>
-                          ))}
+                          <AssigneeOptions members={members} meId={me.id} />
                         </select>
                       </label>
                     )}
