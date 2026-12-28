@@ -147,7 +147,8 @@ export async function extractTasksFromChat(storeId: string, text: string): Promi
   // 이 매장에 접근할 수 있는 사람만(매장 직원 목록이 보이는지로 확인)
   const { data: store } = await supabase.from("stores").select("id").eq("id", storeId).maybeSingle();
   if (!store) return { ok: false, error: "매장을 찾지 못했어요." };
-  const { data: people } = await supabase.from("profiles").select("id, name").eq("store_id", storeId).eq("status", "approved");
+  // 담당자 후보는 전 매장 + 본사 전원(이름이 겹치면 미정으로 둔다).
+  const { data: people } = await supabase.from("profiles").select("id, name").eq("status", "approved");
   const members = [...(people ?? [])];
   if (!members.some((m) => m.id === who.id)) members.push({ id: who.id, name: who.name });
   const today = kstDateString();
