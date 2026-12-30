@@ -166,7 +166,8 @@ export default function RecruitPostClient({ storeId, storeName }: { storeId: str
                 key={i}
                 value={k}
                 onChange={(e) => set("keywords", form.keywords.map((x, j) => (j === i ? e.target.value : x)))}
-                placeholder={`키워드 ${i + 1}`}
+                placeholder={`키워드 ${i + 1} (10자까지)`}
+                maxLength={10}
                 className={input}
               />
             ))}
@@ -188,6 +189,9 @@ export default function RecruitPostClient({ storeId, storeName }: { storeId: str
           <label className="flex flex-col gap-1">
             <span className={label}>제목·본문 작성 가이드</span>
             <textarea value={form.information ?? ""} onChange={(e) => set("information", e.target.value)} rows={12} className={`${input} leading-relaxed`} />
+            <span className={`text-right text-xs ${(form.information ?? "").trim().length > 500 ? "font-semibold text-red-600" : "text-muted"}`}>
+              {(form.information ?? "").trim().length} / 500자{(form.information ?? "").trim().length > 500 ? " — 리뷰노트는 500자까지만 받아요. 줄여야 등록돼요." : ""}
+            </span>
           </label>
 
           <div className="flex gap-2">
