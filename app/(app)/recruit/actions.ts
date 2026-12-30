@@ -214,6 +214,12 @@ export async function saveRound(
     if (!fields.title?.trim() || !fields.offer?.trim()) return { ok: false, error: "체험단 이름과 제공 내역은 꼭 넣어 주세요." };
     if (keywords.length === 0) return { ok: false, error: "키워드를 1개 이상 넣어 주세요." };
     if (!fields.inf_num || fields.inf_num < 1) return { ok: false, error: "모집 인원을 넣어 주세요." };
+    // 리뷰노트 등록 칸 제한 — 넘으면 맥미니가 등록하지 못한다.
+    const longKw = keywords.find((k) => k.length > 10);
+    if (longKw) return { ok: false, error: `키워드 "${longKw}"가 10자를 넘어요. 리뷰노트는 키워드를 10자까지만 받아요.` };
+    const infoLen = (fields.information ?? "").trim().length;
+    if (infoLen === 0) return { ok: false, error: "제목·본문 작성 가이드를 넣어 주세요." };
+    if (infoLen > 500) return { ok: false, error: `작성 가이드가 ${infoLen}자예요. 리뷰노트는 500자까지만 받아요 — ${infoLen - 500}자 줄여 주세요.` };
   }
   const now = new Date().toISOString();
   const row = {
