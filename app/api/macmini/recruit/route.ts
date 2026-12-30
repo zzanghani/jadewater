@@ -129,6 +129,22 @@ async function notifyHqMasters(supabase: Supa, payload: { title: string; body: s
   if (expired.length) await supabase.from("push_subscriptions").delete().in("id", expired);
 }
 
+// 그 매장 지점장(매장 소속 owner)에게 푸시. 모집글 등록 결과처럼 지점장이 바로 알아야 하는 일에 쓴다.
+async function notifyStoreOwners(supabase: Supa, storeId: string, payload: { title: string; body: string; url: string }) {
+  const { data: owners } = await supabase.from("profiles").select("id").eq("role", "owner").eq("store_id", storeId).eq("status", "approved");
+  const ids = (owners ?? []).map((m) => m.id);
+  if (ids.length === 0) return;
+  const { data: subs } = await supabase.from("push_subscriptions").select("*").in("user_id", ids);
+  const expired: string[] = [];
+  await Promise.all(
+    (subs ?? []).map(async (s) => {
+      const r = await sendPush({ endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, payload);
+      if (r.expired) expired.push(s.id);
+    })
+  );
+  if (expired.length) await supabase.from("push_subscriptions").delete().in("id", expired);
+}
+
 // 리뷰노트 캠페인 내용(제공 내역·키워드·모집글 본문·방문 가능 요일/시간·영업 안내)으로
 // 회차의 "비어 있는" 칸만 채운다. 앱에서 쓴 글은 덮어쓰지 않는다 — 리뷰노트에서
 // 가져온 회차(손으로 넣었거나 앱 밖에서 만든 것)가 '지난 회차' 바탕글로 쓰일 수 있게.
@@ -173,9 +189,14 @@ export async function POST(request: Request) {
       if (!/^\d+$/.test(campaignId)) return NextResponse.json({ error: "campaignId" }, { status: 400 });
       const { error } = await supabase
         .from("recruit_rounds")
-        .update({ status: "registered", campaign_id: campaignId, ...note(`리뷰노트 등록됨 (캠페인 ${campaignId})`) })
+        .update({ status: "registered", campaign_id: campaignId, ...note(`리뷰노트 등록됨 (캠페인 ${campaignId}) · 검수 후 모집 시작`) })
         .eq("id", round.id);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      await notifyStoreOwners(supabase, round.store_id, {
+        title: "체험단 모집글이 리뷰노트에 등록됐어요",
+        body: "리뷰노트 검수(영업일 평균 3일)가 끝나면 모집이 시작돼요.",
+        url: "/recruit",
+      }).catch(() => {});
       return NextResponse.json({ ok: true });
     }
 
@@ -468,6 +489,14 @@ export async function POST(request: Request) {
       const prevWasSame = prevNote.includes("로그인 풀림");
       const prevAgeMs = prevAt ? Date.now() - new Date(prevAt).getTime() : Infinity;
       await supabase.from("recruit_rounds").update(note(`오류: ${message}`)).eq("id", round.id);
+      // 확정한 모집글이 리뷰노트에 못 올라간 경우(글자 수 초과 등) — 같은 사유는 한 번만 지점장에게 알린다.
+      if (round.status === "confirmed" && !loginLost && prevNote !== `오류: ${message}`.slice(0, 300)) {
+        await notifyStoreOwners(supabase, round.store_id, {
+          title: "체험단 모집글을 리뷰노트에 올리지 못했어요",
+          body: message.slice(0, 120),
+          url: "/recruit",
+        }).catch(() => {});
+      }
       // 작업기가 30분마다 이 메모를 새로 쓰므로 여기서는 "처음 감지" 한 번만 알린다.
       // 풀려 있는 동안의 매일 재알림은 작업기가 login_reminder(lost)로 하루 한 번 보낸다.
       if (loginLost && (!prevWasSame || prevAgeMs > 24 * 3600_000)) {

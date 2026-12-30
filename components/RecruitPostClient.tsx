@@ -89,7 +89,7 @@ export default function RecruitPostClient({ storeId, storeName }: { storeId: str
 
   async function save(confirm: boolean) {
     if (!form) return;
-    if (confirm && !window.confirm("이 모집글로 확정할까요? 확정하면 맥미니가 리뷰노트에 등록해요.")) return;
+    if (confirm && !window.confirm("이 모집글로 확정할까요?\n\n확정하면 30분 안에 리뷰노트에 자동으로 등록돼요. 등록된 뒤에는 내용을 고칠 수 없으니 한 번 더 읽어 보세요.")) return;
     setBusy(confirm ? "confirm" : "save");
     setErr(null);
     const r = await saveRound(storeId, editingId, form, { confirm, aiDrafted });
@@ -97,7 +97,7 @@ export default function RecruitPostClient({ storeId, storeName }: { storeId: str
     if (!r.ok) return setErr(r.error);
     setEditingId(r.round.id);
     setRounds((prev) => [r.round, ...(prev ?? []).filter((x) => x.id !== r.round.id)]);
-    setMsg(confirm ? "확정했어요. 맥미니가 리뷰노트에 등록하면 상태가 '모집 중'으로 바뀌어요." : "저장했어요.");
+    setMsg(confirm ? "확정했어요. 30분 안에 리뷰노트에 자동 등록되고, 결과는 알림으로 알려 드려요. 리뷰노트 검수(영업일 평균 3일) 뒤 모집이 시작돼요." : "저장했어요.");
   }
 
   async function remove() {
