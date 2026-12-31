@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { sendPush } from "@/lib/webpush";
 import { kstDateString } from "@/lib/date";
+import { NOTICE } from "@/lib/board";
 
 // Vercel Cron이 매일 KST 06:00에 호출한다 (vercel.json 참고).
 // 게시 다음날부터 매일, 아직 확인(체크) 안 한 Follower에게 리마인드 알림을 보낸다.
@@ -17,6 +18,8 @@ export async function GET(request: Request) {
   const { data: posts, error } = await supabase
     .from("board_posts")
     .select("id, title, created_at")
+    // 업무게시판 분류(마케팅·운영HR·디자인·R&D)는 화면에서 빠졌다(2026-12-27) — 볼 수 없는 예전 글로는 알리지 않는다.
+    .eq("category", NOTICE)
     .is("completed_at", null)
     .lt("created_at", todayMidnightKST);
 
