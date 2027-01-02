@@ -12,6 +12,8 @@ import StoreSwitcher from "@/components/StoreSwitcher";
 import LayoutModeToggle from "@/components/LayoutModeToggle";
 import PullToRefresh from "@/components/PullToRefresh";
 import StorePicker from "@/components/StorePicker";
+import OnboardingScreen from "@/components/OnboardingScreen";
+import { LAUNCH_PREVIEW } from "@/lib/launch";
 import Avatar from "@/components/Avatar";
 import { fetchAvatarUrlById } from "@/lib/avatar";
 import { loadActiveModules, moduleForPath, type ModuleKey } from "@/lib/modules";
@@ -74,6 +76,8 @@ export default async function AppLayout({
 
   // 가입 승인 대기/거절된 계정은 앱 화면 자체를 보여주지 않는다.
   if (profile?.status === "pending") {
+    // 출시 준비(그린 전용): 승인을 기다리는 대신 내 브랜드를 만들거나 초대 코드로 합류한다.
+    if (LAUNCH_PREVIEW) return <OnboardingScreen name={profile.name ?? ""} />;
     return <PendingScreen />;
   }
   if (profile?.status === "rejected") {

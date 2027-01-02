@@ -17,6 +17,7 @@ import LiveSalesHero from "@/components/LiveSalesHero";
 import MonthlyTargetTable from "@/components/MonthlyTargetTable";
 import { adReportAllowed } from "@/lib/adAccess";
 import { loadActiveModules } from "@/lib/modules";
+import { LAUNCH_PREVIEW } from "@/lib/launch";
 import UpcomingPlansStrip from "@/components/UpcomingPlansStrip";
 import { loadHqProfiles, type HqProfile } from "@/lib/monthlyPlans";
 import PushSubscribeButton from "@/components/PushSubscribeButton";
@@ -56,6 +57,12 @@ export default async function DashboardPage() {
   const isEmployee = !isTeamAccount && !isMaster && profile?.role === "staff";
   // 기능 모듈(lib/modules.ts) — 매장 계정은 브랜드가 켠 모듈의 메뉴만 본다. 본사는 제한 없음.
   const activeModules = isHq ? null : await loadActiveModules(supabase, store?.brand_id);
+  // 출시 준비(그린 전용): 브랜드 관리자에게 매장·직원 관리 메뉴. is_brand_admin 칸은 그린 DB에만 있다.
+  let isBrandAdmin = false;
+  if (LAUNCH_PREVIEW && user && !isHq && profile?.role === "owner") {
+    const { data: adminRow } = await supabase.from("profiles").select("is_brand_admin").eq("id", user.id).single();
+    isBrandAdmin = !!adminRow?.is_brand_admin;
+  }
 
   const { count: pendingAccountCount } = isMaster
     ? await supabase
@@ -294,6 +301,7 @@ if (isHq) {
         pendingAccountCount={pendingAccountCount ?? 0}
         showAdReport={isMaster || adReportAllowed({ role: profile?.role ?? null, store_id: storeId ?? null, department: profile?.department ?? null }, store?.name)}
         activeModules={activeModules}
+        showBrandAdmin={isBrandAdmin}
       />
 
       {!isMaster && (

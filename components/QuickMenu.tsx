@@ -29,6 +29,7 @@ const PLAN_ITEM = { href: "/plan", label: "월간계획", icon: ScheduleIcon } a
 const LOAN_ITEM = { href: "/loans", label: "금전대차", icon: LoanIcon } as const;
 const ACCOUNTS_ITEM = { href: "/accounts", label: "가입승인", icon: HrIcon } as const;
 // 브랜드별 기능 모듈 켜고 끄기(결제 연동 전 수동 운영) — 본사 마스터만.
+const BRAND_ITEM = { href: "/brand", label: "매장·직원 관리", icon: PuzzleIcon } as const;
 const MODULES_ITEM = { href: "/modules", label: "기능 구독", icon: PuzzleIcon } as const;
 const INVENTORY_ITEM = { href: "/inventory", label: "재고관리", icon: BoxIcon } as const;
 // 앱 점검 — 매일 06시 자동 점검 결과를 보고 확인·피드백을 남기는 화면. 본사 마스터만.
@@ -78,7 +79,10 @@ export default function QuickMenu({
   pendingAccountCount = 0,
   showAdReport = true,
   activeModules = null,
+  showBrandAdmin = false,
 }: {
+  /** 셀프 온보딩으로 브랜드를 만든 계정(브랜드 관리자)에게 매장·직원 관리 메뉴를 보인다. */
+  showBrandAdmin?: boolean;
   /** 브랜드가 켠 기능 모듈(lib/modules.ts). null 이면 제한 없음(본사 계정). */
   activeModules?: ModuleKey[] | null;
   isMaster?: boolean;
@@ -105,7 +109,7 @@ export default function QuickMenu({
       ? EMPLOYEE_ITEMS
       : isMaster
         ? [PLAN_ITEM, ...ALL_ITEMS.filter((i) => !MASTER_EXCLUDED_HREFS.includes(i.href)), ATTENDANCE_ITEM, AD_REPORT_ITEM, AD_BOARD_ITEM, RECRUIT_ITEM, SEEDING_ITEM, HR_ITEM, ACCOUNTS_ITEM, LOAN_ITEM, MODULES_ITEM, STABILITY_ITEM]
-        : [ATTENDANCE_ITEM, ...ALL_ITEMS, REVIEW_REPORT_ITEM, ...(showAdReport ? [AD_REPORT_ITEM] : []), AD_BOARD_ITEM, RECRUIT_ITEM, SEEDING_ITEM, HR_ITEM, MY_REVIEW_ITEM];
+        : [...(showBrandAdmin ? [BRAND_ITEM] : []), ATTENDANCE_ITEM, ...ALL_ITEMS, REVIEW_REPORT_ITEM, ...(showAdReport ? [AD_REPORT_ITEM] : []), AD_BOARD_ITEM, RECRUIT_ITEM, SEEDING_ITEM, HR_ITEM, MY_REVIEW_ITEM];
   // 브랜드가 끈 기능 모듈의 화면은 메뉴에서 뺀다(lib/modules.ts).
   const items = allItems.filter((i) => pathAllowed(i.href, activeModules));
 

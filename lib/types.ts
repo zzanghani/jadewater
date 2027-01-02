@@ -55,6 +55,21 @@ export type Profile = {
   created_at: string
   /** 앱에서 계정 삭제(탈퇴)를 완료한 시각. 있으면 status = 'deleted', 개인정보는 익명화됨 */
   deleted_at: string | null
+  /** 셀프 온보딩으로 브랜드를 만든 계정(브랜드 관리자). 그린 DB에만 있는 칸 — 블루에서는 조회하지 말 것 */
+  is_brand_admin?: boolean
+}
+
+// 브랜드 매장 초대 코드 (supabase/migration_self_onboarding.sql) — 그린에만 있다
+export type BrandInvite = {
+  code: string
+  brand_id: string
+  store_id: string
+  role: 'staff' | 'owner'
+  created_by: string
+  created_at: string
+  expires_at: string
+  used_count: number
+  revoked_at: string | null
 }
 
 // 브랜드 — 베스트메이트컴퍼니 아래의 사업 브랜드(제이드앤워터 / 정다미).
@@ -1102,6 +1117,12 @@ export type Database = {
         Update: Partial<Brand>
         Relationships: []
       }
+      brand_invites: {
+        Row: BrandInvite
+        Insert: Partial<BrandInvite> & { code: string; brand_id: string; store_id: string; created_by: string }
+        Update: Partial<BrandInvite>
+        Relationships: []
+      }
       brand_modules: {
         Row: BrandModule
         Insert: Partial<BrandModule> & { brand_id: string; module_key: string }
@@ -1690,6 +1711,17 @@ export type Database = {
     Functions: {
       attendance_cron_token: { Args: Record<string, never>; Returns: string | null }
       delete_account_data: { Args: { target_user: string; anonymized_email: string }; Returns: string | null }
+      // 셀프 온보딩 (supabase/migration_self_onboarding.sql) — 그린에만 있다
+      create_my_brand: { Args: { p_brand_name: string; p_store_name: string; p_business_type?: string }; Returns: string }
+      add_brand_store: { Args: { p_store_name: string }; Returns: string }
+      create_brand_invite: { Args: { p_store_id: string; p_role?: string }; Returns: string }
+      revoke_brand_invite: { Args: { p_code: string }; Returns: undefined }
+      peek_brand_invite: { Args: { p_code: string }; Returns: { brand_name: string; store_name: string; role: string }[] }
+      join_brand_with_invite: { Args: { p_code: string }; Returns: string }
+      switch_my_store: { Args: { p_store_id: string }; Returns: undefined }
+      remove_brand_member: { Args: { p_user_id: string }; Returns: undefined }
+      list_my_brand_stores: { Args: Record<string, never>; Returns: { id: string; name: string; is_current: boolean; member_count: number }[] }
+      list_my_brand_members: { Args: Record<string, never>; Returns: { id: string; name: string; email: string; role: string; store_id: string; store_name: string; is_brand_admin: boolean }[] }
       health_snapshot: { Args: Record<string, never>; Returns: Record<string, unknown> | null }
       store_ad_account_status: {
         Args: { target_store_id: string }
